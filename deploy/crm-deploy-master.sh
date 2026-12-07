@@ -5,11 +5,11 @@ set -euo pipefail
 umask 077
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' 'Preparation artifact; no activation without separate operator approval.' \
-    'Owner approval must be verified by require-owner-approval.sh beside this script.' \
-    'Required: CRM_TARGET_SHA=<full40> CRM_WEB_ORIGIN=https://<approved-origin>' \
+    'Owner approval is verified via require-owner-approval.sh beside this script and ~/.config/core5/owner-approval.json.' \
+    'Required: CRM_TARGET_SHA=<full40> CRM_OWNER_APPROVAL_TS=<slack-ts> CRM_WEB_ORIGIN=https://<approved-origin>' \
     'OPERATOR_AUTH_API_BASE_URL=https://<approved-private-identity-origin>' \
     'CWOS_V2_OPERATOR_AUTH_STATE_PATH=<new owner-enrolled bcrypt state>' \
-    'Optional: CRM_OWNER_APPROVAL_TS CRM_OWNER_RECOMMENDATION_TS CRM_DECISION_NUMBER CRM_REPO_ROOT CRM_STATE_ROOT CRM_UNIT_ROOT CRM_NODE_BIN CRM_PNPM_BIN CRM_BUILD_SLOT CRM_PG_IMAGE CRM_PROC_ROOT'
+    'Optional: CRM_OWNER_RECOMMENDATION_TS CRM_DECISION_NUMBER CRM_OWNER_APPROVAL_CONFIG CRM_REPO_ROOT CRM_STATE_ROOT CRM_UNIT_ROOT CRM_NODE_BIN CRM_PNPM_BIN CRM_BUILD_SLOT CRM_PG_IMAGE CRM_PROC_ROOT'
   exit 0
 fi
 [[ $# == 0 ]] || { printf '%s\n' 'CRM_ARGUMENTS_REJECTED' >&2; exit 64; }
@@ -21,9 +21,9 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 export CRM_REPO_ROOT=${CRM_REPO_ROOT:-$(cd -- "$script_dir/.." && pwd)}
 NODE=${CRM_NODE_BIN:-$HOME/.nvm/versions/node/v22.23.2/bin/node}
 approval_verifier="$script_dir/require-owner-approval.sh"
-if [[ ! -r $approval_verifier ]] || ! (
+if [[ ! -f $approval_verifier || ! -r $approval_verifier ]] || ! (
   unset CRM_DEPLOY_APPROVAL approval_ts recommendation_ts dry mode decision_number
-  # shellcheck source=/dev/null
+  # shellcheck source=require-owner-approval.sh
   source "$approval_verifier"
   declare -F require_owner_approval >/dev/null 2>&1 || exit 2
   if declare -F parse_deploy_flags >/dev/null 2>&1; then

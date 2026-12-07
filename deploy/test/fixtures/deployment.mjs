@@ -185,32 +185,35 @@ exec "$node" "$commands" systemctl "$@"
       return script;
     };
     const script = stageScript(options.script ?? "deploy/crm-deploy-master.sh");
+    stageScript("deploy/require-owner-approval.sh");
     const contenderScript = options.contenderScript ? stageScript(options.contenderScript) : script;
+    const approvalConfig = join(root, "owner-approval.json");
+    const slackFixture = join(root, "slack-fixture.json");
+    const approvalRecord = join(root, "approval-record.jsonl");
     if (options.ownerApproval !== "missing") {
-      writeFileSync(join(scripts, "require-owner-approval.sh"), `#!/bin/bash
-parse_deploy_flags() {
-  approval_ts=""
-  recommendation_ts=""
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --owner-approval-ts) approval_ts="$2"; shift 2 ;;
-      --recommendation-ts) recommendation_ts="$2"; shift 2 ;;
-      *) exit 2 ;;
-    esac
-  done
-}
-require_owner_approval() {
-  printf '%s\\n' approval >> "$CRM_TEST_ROOT/approval-lock-events"
-  if [ -n "\${CRM_TEST_STOP_AT_LOCK:-}" ]; then
-    test ! -e "$CRM_UNIT_ROOT/.crm-deploy.lock"
-  fi
-  test -z "\${CRM_DEPLOY_APPROVAL+x}"
-  return ${options.ownerApproval === "denied" ? 2 : 0}
-}
-`, { mode: 0o700 });
+      writeFileSync(approvalConfig, JSON.stringify({
+        owner_id: "UOWNERFIXTURE",
+        dori_id: "UDORIFIXTURE",
+        decision_channel: "CDECISIONFIX",
+        allowed_decisions: ["12"],
+      }), { mode: 0o600 });
+      writeFileSync(slackFixture, JSON.stringify({
+        ok: true,
+        channel: "CDECISIONFIX",
+        messages: [{
+          ts: "1790000001.000100",
+          user: options.ownerApproval === "wrongUser" ? "UOTHERUSER" : "UOWNERFIXTURE",
+          text: options.ownerApproval === "denied" ? "12 보류" : "12 반영",
+        }],
+      }), { mode: 0o600 });
     }
     writeFileSync(join(root, "bin", "flock"), `#!/bin/sh
 set -eu
+if [ -s "$CRM_TEST_ROOT/approval-record.jsonl" ]; then
+  printf '%s\\n' approval_verified_before_flock >> "$CRM_TEST_ROOT/approval-lock-events"
+else
+  printf '%s\\n' flock_without_approval >> "$CRM_TEST_ROOT/approval-lock-events"
+fi
 printf '%s\\n' flock >> "$CRM_TEST_ROOT/approval-lock-events"
 test -z "\${CRM_TEST_STOP_AT_LOCK:-}" || exit 1
 exec /usr/bin/flock "$@"
@@ -218,7 +221,13 @@ exec /usr/bin/flock "$@"
     const humanBefore = readText(humanEnv), ownerBefore = readText(newAuth), oldBefore = readText(oldAuth);
     const env = { HOME: root, PATH: `${root}/bin:/usr/bin:/bin`, NODE_OPTIONS: `--import=${hooks}`,
         CRM_TEST_ROOT: root, CRM_TARGET_SHA: target,
-        ...(options.ownerApproval ? { CRM_DEPLOY_APPROVAL: "approved" } : {}),
+        CRM_OWNER_APPROVAL_CONFIG: approvalConfig,
+        DEPLOY_SLACK_FIXTURE: slackFixture,
+        DEPLOY_APPROVAL_RECORD: approvalRecord,
+        CRM_DECISION_NUMBER: "12",
+        ...(options.ownerApproval === "missing"
+          ? { CRM_DEPLOY_APPROVAL: "approved" }
+          : { CRM_OWNER_APPROVAL_TS: "1790000001.000100" }),
         ...(options.stopAtLock ? { CRM_TEST_STOP_AT_LOCK: "1" } : {}),
         CRM_NODE_BIN: node, CRM_PNPM_BIN: join(root, "bin/pnpm"),
         CRM_REPO_ROOT: join(root, "source"), CRM_STATE_ROOT: join(root, "state"), CRM_UNIT_ROOT: join(root, "units"),
@@ -272,7 +281,7 @@ exec /usr/bin/flock "$@"
     const approvalLockLog = join(root, "approval-lock-events");
     const approvalLockEvents = existsSync(approvalLockLog) ? readText(approvalLockLog).trim().split("\n") : [];
     await inspect({ ...outcome, root, release, dropins, units, originals, events,
-      approvalLockEvents, lockCreated: existsSync(lock),
+      approvalLockEvents, approvalRecorded: existsSync(approvalRecord), lockCreated: existsSync(lock),
       contender, retry, lockHeld, lockReleased, liveOwnedProcesses,
       oldAuth, newAuth, humanEnv, humanBefore, ownerBefore, oldBefore,
       childExits: readdirSync(root).filter(name => name.startsWith("exit-")).map(name => readJson(join(root, name))),

@@ -28,24 +28,37 @@ describe("PR65 deployment runtime regressions", () => {
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("reason=operator_approval_required");
       expect(result.approvalLockEvents).toEqual([]);
+      expect(result.approvalRecorded).toBe(false);
       expect(result.lockCreated).toBe(false);
     });
   });
 
-  it("leaves the lock untouched when the owner approval verifier rejects the run", async () => {
+  it("leaves the lock untouched when the owner approval verifier rejects a held Slack message", async () => {
     await withDeployment({ ownerApproval: "denied" }, result => {
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("reason=operator_approval_required");
-      expect(result.approvalLockEvents).toEqual(["approval"]);
+      expect(result.approvalLockEvents).toEqual([]);
+      expect(result.approvalRecorded).toBe(false);
       expect(result.lockCreated).toBe(false);
     });
   });
 
-  it("attempts the lock after verifying owner approval", async () => {
+  it("leaves the lock untouched when the Slack approval author is not the configured owner", async () => {
+    await withDeployment({ ownerApproval: "wrongUser" }, result => {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("reason=operator_approval_required");
+      expect(result.approvalLockEvents).toEqual([]);
+      expect(result.approvalRecorded).toBe(false);
+      expect(result.lockCreated).toBe(false);
+    });
+  });
+
+  it("attempts the lock only after the shipped owner approval verifier records approval", async () => {
     await withDeployment({ stopAtLock: true }, result => {
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("reason=deployment_in_progress");
-      expect(result.approvalLockEvents).toEqual(["approval", "flock"]);
+      expect(result.approvalLockEvents).toEqual(["approval_verified_before_flock", "flock"]);
+      expect(result.approvalRecorded).toBe(true);
       expect(result.lockCreated).toBe(true);
     });
   });
