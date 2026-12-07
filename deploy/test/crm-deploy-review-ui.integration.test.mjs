@@ -23,7 +23,7 @@ function restored(result) {
 }
 
 describe("PR65 deployment runtime regressions", () => {
-  it.each(["missing", "denied", "wrongUser", "negated", "wrongNumberPrefix", "delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "fixtureEnvBypass", "missingToken"])(
+  it.each(["missing", "denied", "wrongUser", "negated", "wrongNumberPrefix", "delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "fixtureEnvBypass", "missingToken"])(
     "leaves the lock untouched when owner approval fails (%s)",
     async ownerApproval => {
       await withDeployment({ ownerApproval }, result => {

@@ -227,7 +227,7 @@ CRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.string
         ...(options.ownerApproval === "missingToken" ? {} : { bot_token_file: botTokenFile }),
         allowed_decisions: ["12"],
       }), { mode: 0o600 });
-      const delegatedMode = ["delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval);
+      const delegatedMode = ["delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval);
       const approvalMessage = delegatedMode
         ? {
             ts: "1790000001.000100",
@@ -235,7 +235,7 @@ CRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.string
             text: options.ownerApproval === "delegatedOtherScope" ? "13번만 추천대로 진행"
               : options.ownerApproval === "delegatedSameScope" ? "12, 13 추천대로 진행" : "추천대로 진행",
             ...(options.ownerApproval === "delegatedWrongThread" ? { thread_ts: "1790000000.000010" }
-              : (options.ownerApproval === "delegatedValid" || options.ownerApproval === "delegatedSameScope" || options.ownerApproval === "delegatedOtherScope" || options.ownerApproval === "delegatedEditedAfter")
+              : options.ownerApproval !== "delegatedFutureRec"
                 ? { thread_ts: "1790000000.000100" } : {}),
           }
         : {
@@ -249,9 +249,11 @@ CRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.string
         ? { ts: "1790000002.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
         : options.ownerApproval === "delegatedEditedAfter"
           ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |", edited: { user: "UDORIFIXTURE", ts: "1790000002.000100" } }
-          : delegatedMode
-            ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
-            : null;
+          : options.ownerApproval === "delegatedTableNegated"
+            ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 미반영 |" }
+            : delegatedMode
+              ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
+              : null;
       writeFileSync(slackFixture, JSON.stringify({
         ok: true,
         channel: "CDECISIONFIX",
@@ -285,7 +287,7 @@ exec /usr/bin/flock "$@"
     const humanBefore = readText(humanEnv), ownerBefore = readText(newAuth), oldBefore = readText(oldAuth);
     const recommendationTs = options.ownerApproval === "delegatedFutureRec"
       ? "1790000002.000100"
-      : ["delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval)
+      : ["delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval)
         ? "1790000000.000100"
         : "";
     const env = { HOME: root, PATH: `${root}/bin:/usr/bin:/bin`, NODE_OPTIONS: `--import=${hooks}`,

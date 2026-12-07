@@ -100,7 +100,7 @@ if isinstance(allowed, list) and number not in [str(x) for x in allowed]:
 
 sep = r"(?:번)?[ \t\-.:,)]*"
 NEG_RE = re.compile(
-    r"(?:보류|되돌|취소|거부|거절|반대|중단|금지|불가|미승인|비승인|철회|제외|빼고|말[고아]|마세|마라|"
+    r"(?:보류|되돌|취소|거부|거절|반대|중단|금지|불가|(?:미|비)(?:승인|반영|개발|적용|진행)|대기|철회|제외|빼고|말[고아]|마세|마라|"
     r"하지\s*(?:마|않)|않(?:[는은도아]|습)|못\s*(?:해|함|하)|(?<![가-힣])안\s*(?:해|됨|돼|함|하|되|좋)|아니|[?？])"
 )
 
@@ -109,7 +109,7 @@ def is_bot(msg):
 
 def is_affirmative(segment, verbs):
     v_pat = "|".join(verbs)
-    aff = rf"(?<![가-힣])(?:{v_pat})(?=$|[\s.,!)]|(?:해(?:줘|주(?:세요|십시오)?|요)?|합(?:니다)|하(?:세요|십시오)|진행|완료|됨)(?=$|[\s.,!)]))"
+    aff = rf"(?<![가-힣])(?:{v_pat})(?=$|[\s.,!)(*`\"]|(?:해(?:줘|주(?:세요|십시오)?|요)?|합(?:니다)|하(?:세요|십시오)|진행|완료|됨)(?=$|[\s.,!)(*`\"]))"
     return re.search(aff, segment) is not None
 
 def phrase_code(text, verbs):
@@ -143,7 +143,7 @@ def listed_code(text, verbs):
         return phrase_code(text, verbs)
     if NEG_RE.search(cell):
         return "OWNER_APPROVAL_HELD"
-    return "" if any(v in cell for v in verbs + ("만들기",)) else "OWNER_APPROVAL_PHRASE"
+    return "" if is_affirmative(cell, verbs + ("만들기",)) else "OWNER_APPROVAL_PHRASE"
 
 def lookup_slack(secret, ts):
     for method in ("conversations.history", "conversations.replies"):
