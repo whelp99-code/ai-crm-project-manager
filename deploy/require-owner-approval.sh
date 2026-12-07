@@ -103,13 +103,20 @@ NEG_RE = re.compile(
     r"(?:보류|되돌|취소|거부|거절|반대|중단|금지|불가|(?:미|비)(?:승인|반영|개발|적용|진행)|대기|철회|제외|빼고|말[고아]|마세|마라|"
     r"하지\s*(?:마|않)|않(?:[는은도아]|습)|못\s*(?:해|함|하)|(?<![가-힣])안\s*(?:해|됨|돼|함|하|되|좋)|아니|[?？])"
 )
+NON_CONSENT_RE = re.compile(r"(?:요청|필요|예정|검토|여부|제안|부탁|문의|논의|질문|확인[ \t]*(?:전|중|후|요)|반영[ \t]*전|승인[ \t]*전)")
 
 def is_bot(msg):
     return not isinstance(msg, dict) or bool(msg.get("bot_id") or msg.get("app_id") or msg.get("bot_profile")) or msg.get("subtype") == "bot_message"
 
 def is_affirmative(segment, verbs):
+    if NON_CONSENT_RE.search(segment):
+        return False
     v_pat = "|".join(verbs)
-    aff = rf"(?<![가-힣])(?:{v_pat})(?=$|[\s.,!)(*`\"]|(?:해(?:줘|주(?:세요|십시오)?|요)?|합(?:니다)|하(?:세요|십시오)|진행|완료|됨)(?=$|[\s.,!)(*`\"]))"
+    aff = (
+        rf"(?<![가-힣])(?:{v_pat})"
+        rf"(?:[ \t]*(?:하(?:세요|십시오)|합(?:니다)|해(?:줘|주(?:세요|십시오)?|요)?|진행(?:하(?:세요|십시오)|합(?:니다)|해(?:줘|주세요|요)?)?|완료|됨|[Oo][Kk]))?"
+        rf"(?=$|[ \t]*[.,!;)*`\"\]]|[ \t]+(?:추천대로|배포|진행|$))"
+    )
     return re.search(aff, segment) is not None
 
 def phrase_code(text, verbs):
