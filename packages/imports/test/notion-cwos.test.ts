@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NotionCwosImportError, NotionCwosImportPlanner, notionCwosHash, type NotionCwosSnapshot, type NotionSourceRow } from "../src/notion-cwos.js";
+import { NotionCwosImportError, NotionCwosImportPlanner, notionCwosHash, type NotionCwosSnapshot, type NotionOwnerOverrides, type NotionSourceRow } from "../src/notion-cwos.js";
 
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
 
@@ -213,8 +213,10 @@ describe("NotionCwosImportPlanner", () => {
       projectRow("stage-status-only", "PRJ-STAGE-S", { 상태: "완료" }),
     );
     const plan = new NotionCwosImportPlanner().plan(input);
-    expected.forEach(([, stage], index) => {
-      expect(plan.engagements.find((item) => item.legacySourceId === `stage-${index}`)?.stage).toBe(stage);
+    expected.forEach(([label, stage], index) => {
+      const engagement = plan.engagements.find((item) => item.legacySourceId === `stage-${index}`);
+      expect(engagement?.stage).toBe(stage);
+      expect(engagement?.sourceStage).toBe(label);
     });
     expect(reasonsOf(plan, "stage-unclassified")).toEqual(["UNMAPPED_STAGE"]);
     expect(reasonsOf(plan, "stage-unknown")).toEqual(["UNMAPPED_STAGE"]);
@@ -415,5 +417,114 @@ describe("NotionCwosImportPlanner", () => {
 
   it("uses stable hashes independent of object key order", () => {
     expect(notionCwosHash({ a: 1, b: { c: 2 } })).toBe(notionCwosHash({ b: { c: 2 }, a: 1 }));
+  });
+});
+
+const ALL_RULES = { stage: true, unassignedFinance: true, accountActivity: true, nullExpectedDate: true, counterparty: true };
+const CARD_FEE = "project-card-fee";
+const RENEWAL = "project-renewal";
+const KVM = "project-kvm";
+
+const ownerOverrides: NotionOwnerOverrides = {
+  stages: {
+    [RENEWAL]: { stage: "DELIVERY", engagementType: "renewal" },
+    [KVM]: { stage: "DELIVERY", engagementType: "delivery", projectKey: "kvm-visit" },
+  },
+  unassignedFinance: ["finance-assigned", "finance-unassigned"],
+  accountActivities: { "activity-listed": { accountSourceId: "account-activity" } },
+  nullExpectedDate: ["finance-null-date"],
+  counterparties: { "finance-counterparty": { accountSourceId: "account-counterparty" } },
+};
+
+function withRows(extra: Partial<Pick<NotionCwosSnapshot, "projects" | "activities" | "finance">>): NotionCwosSnapshot {
+  const base = snapshot();
+  return {
+    ...base,
+    projects: [...base.projects, ...(extra.projects ?? [])],
+    activities: [...base.activities, ...(extra.activities ?? [])],
+    finance: [...base.finance, ...(extra.finance ?? [])],
+  };
+}
+
+describe("owner quarantine overrides", () => {
+  it("keeps stage-less rows quarantined when the file is loaded but flags are off", () => {
+    const plan = new NotionCwosImportPlanner().plan(withRows({
+      projects: [{ sourceId: RENEWAL, properties: { "프로젝트명(Title)": "테스트 갱신", 프로젝트ID: "202607-TEST-RNWL", "프로젝트 단계": "미분류" } }],
+    }), { rules: {}, overrides: ownerOverrides });
+    expect(plan.quarantined.find((row) => row.sourceId === RENEWAL)?.reasons).toContain("UNMAPPED_STAGE");
+    expect(plan.engagements.some((row) => row.legacySourceId === RENEWAL)).toBe(false);
+  });
+
+  it("maps only listed page ids and leaves the card-fee row on MISSING_PROJECT_KEY", () => {
+    const plan = new NotionCwosImportPlanner().plan(withRows({
+      projects: [
+        { sourceId: RENEWAL, properties: { "프로젝트명(Title)": "테스트 갱신", 프로젝트ID: "202607-TEST-RNWL", "프로젝트 단계": "미분류" } },
+        { sourceId: KVM, properties: { "프로젝트명(Title)": "테스트 방문", 상태: "진행" } },
+        { sourceId: CARD_FEE, properties: { "프로젝트명(Title)": "[비프로젝트] 2월 카드사용료1", "프로젝트 단계": "보류", "고객·파트너": ["account-customer"] } },
+        { sourceId: "not-in-file", properties: { "프로젝트명(Title)": "미등록", "프로젝트 단계": "미분류", 프로젝트ID: "X" } },
+      ],
+    }), { rules: { stage: true }, overrides: ownerOverrides });
+    expect(plan.engagements.find((row) => row.legacySourceId === RENEWAL)).toMatchObject({ stage: "DELIVERY", engagementType: "renewal", sourceStage: "미분류" });
+    expect(plan.engagements.find((row) => row.legacySourceId === KVM)).toMatchObject({ stage: "DELIVERY", engagementType: "delivery", projectKey: "kvm-visit" });
+    expect(plan.quarantined.find((row) => row.sourceId === CARD_FEE)?.reasons).toEqual(["MISSING_PROJECT_KEY"]);
+    expect(plan.quarantined.find((row) => row.sourceId === "not-in-file")?.reasons).toContain("UNMAPPED_STAGE");
+    expect(ownerOverrides.stages[CARD_FEE]).toBeUndefined();
+  });
+
+  it("keeps rule-1 projects assigned and unassigns only empty relations", () => {
+    const plan = new NotionCwosImportPlanner().plan(withRows({
+      projects: [{ sourceId: RENEWAL, properties: { "프로젝트명(Title)": "테스트 갱신", 프로젝트ID: "202607-TEST-RNWL", "프로젝트 단계": "미분류", 매입처: ["account-vendor"] } }],
+      finance: [
+        { sourceId: "finance-assigned", properties: { 거래명: "테스트 매입", 구분: "매입", 금액: 1580000, 부가세: 158000, 상태: "청구", 프로젝트: [RENEWAL], 거래처: ["account-vendor"], "예상 출금일": "2026-07-14" } },
+        { sourceId: "finance-unassigned", properties: { 거래명: "미지정 매입", 구분: "매입", 금액: 100000, 부가세: 10000, 상태: "청구", 거래처: ["account-vendor"] } },
+      ],
+    }), { rules: { stage: true, unassignedFinance: true }, overrides: ownerOverrides });
+    const assigned = plan.financialItems.find((row) => row.legacySourceId === "finance-assigned");
+    expect(assigned?.engagementSourceId).toBe(RENEWAL);
+    expect(assigned?.importAssignment).toBeUndefined();
+    expect(plan.financialItems.find((row) => row.legacySourceId === "finance-unassigned")).toMatchObject({
+      engagementSourceId: null,
+      importAssignment: "unassigned",
+      netAmountKrw: "100000",
+      expectedDate: null,
+      provenance: { projectMappingStatus: "unassigned" },
+    });
+  });
+
+  it("does not null a date or invent a counterparty unless the page id is listed", () => {
+    const plan = new NotionCwosImportPlanner().plan(withRows({
+      finance: [
+        { sourceId: "finance-null-date", properties: { 거래명: "테스트 선금", 구분: "매출", 금액: 9752000, 부가세: 975200, 상태: "청구", 프로젝트: ["project-1"], 거래처: ["account-customer"] } },
+        { sourceId: "dated-missing-not-listed", properties: { 거래명: "날짜 없음", 구분: "매출", 금액: 1000, 부가세: 100, 상태: "청구", 프로젝트: ["project-1"], 거래처: ["account-customer"] } },
+      ],
+    }), { rules: ALL_RULES, overrides: ownerOverrides });
+    expect(plan.financialItems.find((row) => row.legacySourceId === "finance-null-date")).toMatchObject({ expectedDate: null, engagementSourceId: "project-1" });
+    expect(plan.quarantined.find((row) => row.sourceId === "dated-missing-not-listed")?.reasons).toContain("MISSING_REQUIRED_FIELD");
+  });
+
+  it("uses the listed 테스트 거래처 account only when the row has no 거래처", () => {
+    const input = snapshot();
+    input.accounts.push({ sourceId: "account-counterparty", properties: { "회사/조직명": "테스트 거래처", 구분: "파트너" } });
+    input.finance.push({ sourceId: "finance-counterparty", properties: { 거래명: "테스트 거래처 매출", 구분: "매출", 금액: 780000, 부가세: 78000, 상태: "청구", "예상 입금일": "2026-11-15", 프로젝트: ["project-1"] } });
+    const plan = new NotionCwosImportPlanner().plan(input, { rules: { counterparty: true }, overrides: ownerOverrides });
+    expect(plan.financialItems.find((row) => row.legacySourceId === "finance-counterparty")).toMatchObject({
+      accountSourceId: "account-counterparty",
+      provenance: { accountSource: "owner_override" },
+    });
+  });
+
+  it("imports a listed account-level activity and leaves an unlisted orphan quarantined", () => {
+    const input = snapshot();
+    input.accounts.push({ sourceId: "account-activity", properties: { "회사/조직명": "테스트 파트너", 구분: "파트너" } });
+    input.activities.push(
+      { sourceId: "activity-listed", properties: { 요약: "홈택스", 유형: "메일 수신", 활동일: "2026-07-14" } },
+      { sourceId: "activity-unlisted", properties: { 요약: "계정 없음", 유형: "메일 수신", 활동일: "2026-08-14" } },
+    );
+    const plan = new NotionCwosImportPlanner().plan(input, { rules: { accountActivity: true }, overrides: ownerOverrides });
+    expect(plan.activities.find((row) => row.legacySourceId === "activity-listed")).toMatchObject({
+      projectSourceIds: [],
+      accountSourceIds: ["account-activity"],
+    });
+    expect(plan.quarantined.find((row) => row.sourceId === "activity-unlisted")?.reasons).toContain("ORPHAN_ACTIVITY");
   });
 });
