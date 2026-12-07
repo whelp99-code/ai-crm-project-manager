@@ -1,3 +1,5 @@
+import { PassThrough } from "node:stream";
+import type { IncomingMessage } from "node:http";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,14 +8,16 @@ import { describe, expect, it } from "vitest";
 import { writeNewOperatorEnrollment } from "../../api/src/operator-auth-enrollment.js";
 import { operatorAuthRecordSchema } from "../../api/src/operator-auth-store.js";
 import { GET, POST } from "../app/api/self-entry/enroll/route";
-import { enrollmentHttpResponse } from "../app/enrollment-listener";
+import { enrollmentHttpResponse, readBody } from "../app/enrollment-listener";
 import { enrollThroughCli } from "../app/self-entry-enroll-cli";
 import { middleware } from "../middleware";
 import {
-  ENROLLMENT_BIND_PORT, ENROLLMENT_ORIGIN, enrollmentAvailability, enrollmentSurfaceAllowed,
-  submitOperatorEnrollment, type EnrollmentListener,
+  ENROLLMENT_BIND_PORT, ENROLLMENT_BOOTSTRAP_HEADER, ENROLLMENT_ORIGIN, enrollmentAvailability,
+  enrollmentSurfaceAllowed, MAX_ENROLLMENT_BODY_BYTES, submitOperatorEnrollment, type EnrollmentListener,
 } from "../app/self-entry-enroll";
+import { utf8ByteLength } from "../app/login/enroll-form";
 
+const bootstrapToken = "owner-bootstrap-token-32chars-min";
 const fixture = {
   password: "synthetic-web-enroll-password",
   totpSecret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
@@ -23,10 +27,12 @@ const now = 59_000;
 const dedicated: EnrollmentListener = { localPort: ENROLLMENT_BIND_PORT, remoteAddress: "127.0.0.1" };
 const tailnetProxy: EnrollmentListener = { localPort: 4313, remoteAddress: "127.0.0.1" };
 
-function post(url: string, body: unknown, origin = new URL(url).origin) {
+function post(url: string, body: unknown, origin = new URL(url).origin, token: string | null = bootstrapToken) {
+  const headers: Record<string, string> = { "content-type": "application/json", origin };
+  if (token !== null) headers[ENROLLMENT_BOOTSTRAP_HEADER] = token;
   return new Request(url, {
     method: "POST",
-    headers: { "content-type": "application/json", origin },
+    headers,
     body: JSON.stringify(body),
   });
 }
@@ -87,7 +93,7 @@ describe("owner web enrollment", () => {
       expect(enrollmentAvailability(dedicated, statePath)).toBe("open");
       const created = await submitOperatorEnrollment(
         post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture),
-        { statePath, now, write: writeNewOperatorEnrollment, listener: dedicated },
+        { statePath, bootstrapToken, now, write: writeNewOperatorEnrollment, listener: dedicated },
       );
       const createdText = await created.text();
       expect(created.status).toBe(201);
@@ -105,7 +111,7 @@ describe("owner web enrollment", () => {
       expect(enrollmentAvailability(dedicated, statePath)).toBe("enrolled");
       const again = await submitOperatorEnrollment(
         post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture),
-        { statePath, now, write: writeNewOperatorEnrollment, listener: dedicated },
+        { statePath, bootstrapToken, now, write: writeNewOperatorEnrollment, listener: dedicated },
       );
       expect(again.status).toBe(409);
       expect(await again.text()).toBe('{"error":"ALREADY_ENROLLED"}');
@@ -113,18 +119,34 @@ describe("owner web enrollment", () => {
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 
-  it("does not write from a mismatched origin or a missing path", async () => {
+  it("does not write without a valid bootstrap token, from a mismatched origin, or with a missing path", async () => {
     const dir = await mkdtemp(join(tmpdir(), "crm-web-enroll-"));
     const statePath = join(dir, "operator-auth.json");
     try {
+      const unconfiguredToken = await submitOperatorEnrollment(
+        post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture),
+        { statePath, bootstrapToken: undefined, now, write: writeNewOperatorEnrollment, listener: dedicated },
+      );
+      expect(unconfiguredToken.status).toBe(503);
+      const missingToken = await submitOperatorEnrollment(
+        post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture, ENROLLMENT_ORIGIN, null),
+        { statePath, bootstrapToken, now, write: writeNewOperatorEnrollment, listener: dedicated },
+      );
+      expect(missingToken.status).toBe(403);
+      expect(await missingToken.text()).toBe('{"error":"ENROLLMENT_TOKEN_REQUIRED"}');
+      const wrongToken = await submitOperatorEnrollment(
+        post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture, ENROLLMENT_ORIGIN, "wrong-bootstrap-token-32-chars!!"),
+        { statePath, bootstrapToken, now, write: writeNewOperatorEnrollment, listener: dedicated },
+      );
+      expect(wrongToken.status).toBe(403);
       const crossSite = await submitOperatorEnrollment(
         post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture, "https://evil.example"),
-        { statePath, now, write: writeNewOperatorEnrollment, listener: dedicated },
+        { statePath, bootstrapToken, now, write: writeNewOperatorEnrollment, listener: dedicated },
       );
       expect(crossSite.status).toBe(403);
       const missing = await submitOperatorEnrollment(
         post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture),
-        { statePath: undefined, now, write: writeNewOperatorEnrollment, listener: dedicated },
+        { statePath: undefined, bootstrapToken, now, write: writeNewOperatorEnrollment, listener: dedicated },
       );
       expect(missing.status).toBe(503);
       expect(await missing.text()).toBe('{"error":"CONFIGURATION_REQUIRED"}');
@@ -142,7 +164,7 @@ describe("owner web enrollment", () => {
       expect(enrollmentAvailability(dedicated, statePath)).toBe("enrolled");
       const blocked = await submitOperatorEnrollment(
         post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture),
-        { statePath, now, write: writeNewOperatorEnrollment, listener: dedicated },
+        { statePath, bootstrapToken, now, write: writeNewOperatorEnrollment, listener: dedicated },
       );
       expect(blocked.status).toBe(409);
       const text = await blocked.text();
@@ -152,11 +174,20 @@ describe("owner web enrollment", () => {
       expect(text).not.toContain(fixture.totpSecret);
       const proxied = await submitOperatorEnrollment(
         post("https://crm.example:8446/api/self-entry/enroll", fixture),
-        { statePath, now, write: writeNewOperatorEnrollment, listener: tailnetProxy },
+        { statePath, bootstrapToken, now, write: writeNewOperatorEnrollment, listener: tailnetProxy },
       );
       expect(proxied.status).toBe(403);
       expect(await readFile(statePath, "utf8")).toBe(prior);
     } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+
+  it("caps request bodies while streaming chunks before buffering them", async () => {
+    const stream = new PassThrough() as PassThrough & { headers: Record<string, string> };
+    stream.headers = {};
+    const pending = readBody(stream as unknown as IncomingMessage, MAX_ENROLLMENT_BODY_BYTES);
+    stream.write(Buffer.alloc(MAX_ENROLLMENT_BODY_BYTES - 10, 0x61));
+    stream.write(Buffer.alloc(32, 0x62));
+    await expect(pending).rejects.toThrow("OPERATOR_ENROLLMENT_BODY_TOO_LARGE");
   });
 
   it("stores a CLI enrollment from the dedicated listener and does not print the password", async () => {
@@ -165,7 +196,7 @@ describe("owner web enrollment", () => {
     try {
       const created = await submitOperatorEnrollment(
         post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture),
-        { statePath, now, write: enrollThroughCli, listener: dedicated },
+        { statePath, bootstrapToken, now, write: enrollThroughCli, listener: dedicated },
       );
       const text = await created.text();
       expect(created.status).toBe(201);
@@ -177,14 +208,16 @@ describe("owner web enrollment", () => {
       expect(record.passwordHash).toMatch(/^\$2b\$12\$/);
       const again = await submitOperatorEnrollment(
         post(`${ENROLLMENT_ORIGIN}/api/self-entry/enroll`, fixture),
-        { statePath, now, write: enrollThroughCli, listener: dedicated },
+        { statePath, bootstrapToken, now, write: enrollThroughCli, listener: dedicated },
       );
       expect(again.status).toBe(409);
       expect(await again.text()).not.toContain(fixture.password);
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 
-  it("leaves the closed enrollment notice outside the login wall", async () => {
+  it("leaves the closed enrollment notice outside the login wall and measures UTF-8 password bytes", async () => {
+    expect(utf8ByteLength("가".repeat(25))).toBe(75);
+    expect(utf8ByteLength("가".repeat(24))).toBe(72);
     const page = await middleware(new NextRequest("http://127.0.0.1:4313/login/enroll", {
       headers: { host: "localhost" },
     }));

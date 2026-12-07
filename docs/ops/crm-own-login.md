@@ -72,7 +72,13 @@ stores the CLI record (`generation`, `enrolled`, `totpPending`, bcrypt cost 12,
 this page do not return the password or the TOTP secret.
 
 Set `CWOS_V2_OPERATOR_AUTH_STATE_PATH` to a new private path that does not exist
-yet. If the variable is unset the form stays closed (`CONFIGURATION_REQUIRED`)
+yet, and configure `CRM_ENROLLMENT_BOOTSTRAP_TOKEN` (at least 24 characters) as an
+owner-held bootstrap capability for the loopback listener (`x-enrollment-token`).
+During controlled first-time rollout before enrollment completes, set
+`CRM_ALLOW_PENDING_OWNER_ENROLLMENT=1` alongside `CRM_ENROLLMENT_BOOTSTRAP_TOKEN`
+so the web enrollment listener can start with an absent auth state while the API
+remains fail-closed until enrollment succeeds.
+If either variable is unset the form stays closed (`CONFIGURATION_REQUIRED` / `ENROLLMENT_TOKEN_REQUIRED`)
 and nothing is written.
 If the path already exists, including a symlink, the form does not render and a
 second POST returns `ALREADY_ENROLLED` without reading or replacing the file.

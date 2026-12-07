@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { lstatSync } from "node:fs";
 
 /** tailscale serve forwards 8446 to 4313 and 8447 to 4312. Both are tailnet paths. */
@@ -6,8 +7,26 @@ export const TAILSCALE_BACKEND_PORTS = new Set([4312, 4313]);
 export const ENROLLMENT_BIND_HOST = "127.0.0.1";
 export const ENROLLMENT_BIND_PORT = 4321;
 export const ENROLLMENT_ORIGIN = `http://${ENROLLMENT_BIND_HOST}:${ENROLLMENT_BIND_PORT}`;
+export const ENROLLMENT_BOOTSTRAP_HEADER = "x-enrollment-token";
+export const MAX_ENROLLMENT_BODY_BYTES = 4096;
+export const MIN_ENROLLMENT_BOOTSTRAP_TOKEN_LENGTH = 24;
 
 const LOOPBACK_REMOTE = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+export function bootstrapTokenConfigured(token: string | undefined): string | undefined {
+  const value = token?.trim();
+  if (!value || value.length < MIN_ENROLLMENT_BOOTSTRAP_TOKEN_LENGTH || /[\r\n\0]/.test(value)) {
+    return undefined;
+  }
+  return value;
+}
+
+function validBootstrapToken(presented: string | null, expected: string): boolean {
+  if (!presented) return false;
+  const candidate = Buffer.from(presented.trim(), "utf8");
+  const target = Buffer.from(expected, "utf8");
+  return candidate.length === target.length && timingSafeEqual(candidate, target);
+}
 
 export type EnrollmentListener = {
   localPort: number;
@@ -62,6 +81,7 @@ export async function submitOperatorEnrollment(
   request: Request,
   options: {
     statePath: string | undefined;
+    bootstrapToken?: string | undefined;
     now: number;
     write: (statePath: string, input: unknown, now: number) => void;
     listener: EnrollmentListener | undefined;
@@ -69,11 +89,18 @@ export async function submitOperatorEnrollment(
 ): Promise<Response> {
   if (!enrollmentSurfaceAllowed(options.listener)) return json(403, { error: "ENROLLMENT_HOST_DENIED" });
   if (request.headers.get("origin") !== ENROLLMENT_ORIGIN) return json(403, { error: "ENROLLMENT_HOST_DENIED" });
+  const expectedToken = bootstrapTokenConfigured(options.bootstrapToken ?? process.env.CRM_ENROLLMENT_BOOTSTRAP_TOKEN);
+  if (!expectedToken) return json(503, { error: "CONFIGURATION_REQUIRED" });
+  if (!validBootstrapToken(request.headers.get(ENROLLMENT_BOOTSTRAP_HEADER), expectedToken)) {
+    return json(403, { error: "ENROLLMENT_TOKEN_REQUIRED" });
+  }
   const availability = enrollmentAvailability(options.listener, options.statePath);
   if (availability === "unconfigured") return json(503, { error: "CONFIGURATION_REQUIRED" });
   if (availability === "enrolled") return json(409, { error: "ALREADY_ENROLLED" });
   const raw = await request.text();
-  if (raw.length > 4096) return json(422, { error: "OPERATOR_ENROLLMENT_REJECTED" });
+  if (Buffer.byteLength(raw, "utf8") > MAX_ENROLLMENT_BODY_BYTES) {
+    return json(422, { error: "OPERATOR_ENROLLMENT_REJECTED" });
+  }
   let input: unknown;
   try { input = JSON.parse(raw); } catch { return json(422, { error: "OPERATOR_ENROLLMENT_REJECTED" }); }
   if (!options.statePath) return json(503, { error: "CONFIGURATION_REQUIRED" });

@@ -48,7 +48,7 @@ import { spawn } from "node:child_process";
 import { constants, createReadStream } from "node:fs";
 import { access, chmod, copyFile, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
-import { join, dirname } from "node:path";
+import { join, dirname, basename } from "node:path";
 import { parseEnv } from "node:util";
 
 const target = process.env.CRM_TARGET_SHA;
@@ -432,9 +432,23 @@ async function main() {
   }
   const authPath = process.env.CWOS_V2_OPERATOR_AUTH_STATE_PATH;
   if (!authPath || /[\r\n\0]/.test(authPath)) throw new Error("owner_enrollment_required");
-  const owner = JSON.parse(await privateText(authPath));
-  if (!owner.enrolled || owner.totpPending !== false || !/^\$2b\$12\$[./A-Za-z0-9]{53}$/.test(owner.passwordHash)) {
-    throw new Error("new_bcrypt_enrollment_required");
+  let pendingEnrollment = false;
+  let bootstrapToken;
+  try {
+    const owner = JSON.parse(await privateText(authPath));
+    if (!owner.enrolled || owner.totpPending !== false || !/^\$2b\$12\$[./A-Za-z0-9]{53}$/.test(owner.passwordHash)) {
+      throw new Error("new_bcrypt_enrollment_required");
+    }
+  } catch (error) {
+    if (error?.code === "ENOENT" && process.env.CRM_ALLOW_PENDING_OWNER_ENROLLMENT === "1") {
+      bootstrapToken = process.env.CRM_ENROLLMENT_BOOTSTRAP_TOKEN?.trim();
+      if (!bootstrapToken || bootstrapToken.length < 24 || /[\r\n\0]/.test(bootstrapToken)) {
+        throw new Error("owner_enrollment_required");
+      }
+      pendingEnrollment = true;
+    } else {
+      throw error;
+    }
   }
   const binding = {
     ...parseEnv(await privateText(appEnv)), ...parseEnv(await privateText(humanEnv)),
@@ -443,17 +457,26 @@ async function main() {
   };
   const expectedDatabase = databaseIdentity(binding);
   const oldAuthPath = parseEnv(await privateText(humanEnv)).CWOS_V2_OPERATOR_AUTH_STATE_PATH;
-  const resolvedAuth = await realpath(authPath), resolvedOldAuth = await realpath(oldAuthPath);
-  const authStat = await lstat(resolvedAuth), oldAuthStat = await lstat(resolvedOldAuth);
-  if (resolvedAuth === resolvedOldAuth || (authStat.dev === oldAuthStat.dev && authStat.ino === oldAuthStat.ino)) {
+  const resolvedAuth = pendingEnrollment
+    ? join(await realpath(dirname(authPath)), basename(authPath))
+    : await realpath(authPath);
+  const resolvedOldAuth = await realpath(oldAuthPath);
+  if (resolvedAuth === resolvedOldAuth) {
     throw new Error("legacy_auth_state_must_be_preserved");
+  }
+  if (!pendingEnrollment) {
+    const authStat = await lstat(resolvedAuth), oldAuthStat = await lstat(resolvedOldAuth);
+    if (authStat.dev === oldAuthStat.dev && authStat.ino === oldAuthStat.ino) {
+      throw new Error("legacy_auth_state_must_be_preserved");
+    }
   }
   delete binding.CWOS_V2_OPERATOR_STEP_UP_VERIFIED;
   binding.OPERATOR_PRINCIPAL_ID = binding.CWOS_V2_OPERATOR_PRINCIPAL_ID;
   const runtimeValues = [
     { CWOS_V2_OPERATOR_AUTH_STATE_PATH: authPath },
     { CRM_WEB_ORIGIN: origin, OPERATOR_AUTH_API_BASE_URL: identityOrigin,
-      OPERATOR_PRINCIPAL_ID: binding.OPERATOR_PRINCIPAL_ID },
+      OPERATOR_PRINCIPAL_ID: binding.OPERATOR_PRINCIPAL_ID,
+      ...(pendingEnrollment ? { CWOS_V2_OPERATOR_AUTH_STATE_PATH: authPath, CRM_ENROLLMENT_BOOTSTRAP_TOKEN: bootstrapToken } : {}) },
     { CRM_WEB_ORIGIN: reviewOrigin, OPERATOR_AUTH_API_BASE_URL: identityOrigin,
       OPERATOR_PRINCIPAL_ID: binding.OPERATOR_PRINCIPAL_ID, CRM_REVIEW_UI: "1",
       PATH: `${dirname(node)}:/usr/bin:/bin` },
@@ -586,7 +609,7 @@ gosu postgres pg_restore -h "$directory" -U "$1" -d postgres --exit-on-error --s
   await command("frozen_dependencies", pnpm, ["install", "--frozen-lockfile", "--prod=false"], { cwd: release, env: buildEnvironment });
   // Privileged target validation runs only after the verified pre-target backup.
   await command("target_auth_check", pnpm, ["exec", "tsx", "--eval",
-    'import {parseOperatingConfig} from "./apps/api/src/ops-boot.ts"; import {FileOperatorAuthStore} from "./apps/api/src/operator-auth-store.ts"; import {selfEntryConfiguration} from "./apps/web/app/self-entry-server.ts"; const c=parseOperatingConfig(); new FileOperatorAuthStore(c.authStatePath!).read(); if(!selfEntryConfiguration().ready) throw new Error("CONFIGURATION_REQUIRED");'],
+    'import {parseOperatingConfig} from "./apps/api/src/ops-boot.ts"; import {FileOperatorAuthStore} from "./apps/api/src/operator-auth-store.ts"; import {selfEntryConfiguration} from "./apps/web/app/self-entry-server.ts"; const c=parseOperatingConfig(); try { new FileOperatorAuthStore(c.authStatePath!).read(); } catch (e) { if (!(process.env.CRM_ALLOW_PENDING_OWNER_ENROLLMENT === "1" && (e as NodeJS.ErrnoException)?.code === "ENOENT")) throw e; } if(!selfEntryConfiguration().ready) throw new Error("CONFIGURATION_REQUIRED");'],
     { cwd: release, env: { ...process.env, ...binding, PATH: buildEnvironment.PATH } });
   const buildArgs = ["--filter", "@ai-crm/web", "build"];
   await command("web_build", slot ? "bash" : pnpm, slot ? [slot, pnpm, ...buildArgs] : buildArgs, { cwd: release, env: buildEnvironment });
