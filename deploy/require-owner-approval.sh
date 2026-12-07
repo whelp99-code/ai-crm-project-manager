@@ -46,23 +46,31 @@ require_owner_approval() {
   local caller_name
   caller_name=$(basename -- "$0")
 
-  python3 - "$cfg" "$approval_ts" "$decision_number" "${recommendation_ts:-}" "${DEPLOY_SLACK_FIXTURE:-}" "$record" "$caller_name" <<'PY'
+  python3 - "$cfg" "$approval_ts" "$decision_number" "${recommendation_ts:-}" "$record" "$caller_name" <<'PY'
 from datetime import datetime, timedelta, timezone
-import json, re, sys, urllib.parse, urllib.request
+from decimal import Decimal, InvalidOperation
+import json, re, subprocess, sys, urllib.parse
 from pathlib import Path
 
-cfg_path, wanted, number, rec_ts, fixture, record_path, script_name = sys.argv[1:8]
+cfg_path, wanted, number, rec_ts, record_path, script_name = sys.argv[1:7]
 
 def fail(code):
     sys.stderr.write(f"{code}\n")
     raise SystemExit(2)
 
+def parse_ts(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]+\.[0-9]+", value):
+        return None
+    try:
+        return Decimal(value)
+    except InvalidOperation:
+        return None
+
 def succeed(text="", rec=""):
     target = Path(record_path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    os_chmod_dir = target.parent
     try:
-        os_chmod_dir.chmod(0o700)
+        target.parent.chmod(0o700)
     except OSError:
         pass
     checked = datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds")
@@ -91,16 +99,33 @@ if isinstance(allowed, list) and number not in [str(x) for x in allowed]:
     fail("OWNER_APPROVAL_NUMBER_INVALID")
 
 sep = r"(?:번)?[ \t\-.:,)]*"
+NEG_RE = re.compile(
+    r"(?:보류|되돌|취소|거부|거절|반대|중단|금지|불가|미승인|비승인|철회|말[고아]|마세|마라|"
+    r"하지\s*(?:마|않)|않(?:[는은도아]|습)|못\s*(?:해|함|하)|(?<![가-힣])안\s*(?:해|됨|돼|함|하|되|좋)|아니|[?？])"
+)
 
 def is_bot(msg):
     return not isinstance(msg, dict) or bool(msg.get("bot_id") or msg.get("app_id") or msg.get("bot_profile")) or msg.get("subtype") == "bot_message"
 
+def is_affirmative(segment, verbs):
+    v_pat = "|".join(verbs)
+    aff = rf"(?<![가-힣])(?:{v_pat})(?=$|[\s.,!)]|(?:해(?:줘|주(?:세요|십시오)?|요)?|합(?:니다)|하(?:세요|십시오)|진행|완료|됨)(?=$|[\s.,!)]))"
+    return re.search(aff, segment) is not None
+
 def phrase_code(text, verbs):
     body = str(text or "")
     n = re.escape(number)
-    if re.search(rf"(?<![0-9]){n}{sep}(?:보류|되돌)", body) or re.search(rf"(?<![0-9]){n}{sep}(?:{'|'.join(verbs)})[^\n0-9]{{0,12}}(?:보류|되돌)", body):
+    item_pat = re.compile(rf"(?<![0-9]){n}{sep}([^\n]*?)(?=(?:(?<![0-9])[0-9]+{sep})|\n|$)")
+    segments = [m.group(1) for m in item_pat.finditer(body)]
+    if not segments:
+        return "OWNER_APPROVAL_HELD" if NEG_RE.search(body) and re.search(rf"(?<![0-9]){n}(?![0-9])", body) else "OWNER_APPROVAL_PHRASE"
+    if any(NEG_RE.search(seg) for seg in segments):
         return "OWNER_APPROVAL_HELD"
-    return "" if re.search(rf"(?<![0-9]){n}{sep}(?:{'|'.join(verbs)})", body) else "OWNER_APPROVAL_PHRASE"
+    for line in body.splitlines():
+        if re.search(rf"(?<![0-9]){n}(?![0-9])", line) and not re.search(rf"(?<![0-9])(?!{n}(?![0-9]))[0-9]+", line):
+            if NEG_RE.search(line):
+                return "OWNER_APPROVAL_HELD"
+    return "" if any(is_affirmative(seg, verbs) for seg in segments) else "OWNER_APPROVAL_PHRASE"
 
 def table_recommendation(text):
     for line in str(text or "").splitlines():
@@ -116,7 +141,7 @@ def listed_code(text, verbs):
     cell = table_recommendation(text)
     if cell is None:
         return phrase_code(text, verbs)
-    if "보류" in cell or "되돌" in cell:
+    if NEG_RE.search(cell):
         return "OWNER_APPROVAL_HELD"
     return "" if any(v in cell for v in verbs + ("만들기",)) else "OWNER_APPROVAL_PHRASE"
 
@@ -125,9 +150,15 @@ def lookup_slack(secret, ts):
         params = {"channel": decision_channel, "latest": ts, "oldest": ts, "inclusive": "true", "limit": "1"}
         if method == "conversations.replies":
             params["ts"] = ts
-        req = urllib.request.Request(f"https://slack.com/api/{method}?{urllib.parse.urlencode(params)}", headers={"Authorization": f"Bearer {secret}"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
+        url = f"https://slack.com/api/{method}?{urllib.parse.urlencode(params)}"
+        proc = subprocess.run(
+            ["curl", "-fsS", "-K", "-", url],
+            input=f'header = "Authorization: Bearer {secret}"\n',
+            text=True, capture_output=True, timeout=15,
+        )
+        if proc.returncode != 0:
+            fail("OWNER_APPROVAL_SLACK_FAILED")
+        body = json.loads(proc.stdout)
         if not isinstance(body, dict) or body.get("ok") is not True:
             if method == "conversations.replies" and isinstance(body, dict) and body.get("error") == "thread_not_found":
                 continue
@@ -156,6 +187,8 @@ def decide(approval, ch, rec_msg=None, rec_ch=""):
     delegated = "추천대로" in compact or compact in ("승인", "반영")
     if not blanket and not delegated:
         fail("OWNER_APPROVAL_PHRASE")
+    if NEG_RE.search(str(text)):
+        fail("OWNER_APPROVAL_HELD")
     if not rec_ts:
         fail("OWNER_APPROVAL_RECOMMENDATION_REQUIRED")
     if rec_msg is None:
@@ -164,36 +197,27 @@ def decide(approval, ch, rec_msg=None, rec_ch=""):
         fail("OWNER_APPROVAL_WRONG_CHANNEL")
     if not dori or rec_msg.get("user") != dori or rec_msg.get("ts") != rec_ts:
         fail("OWNER_APPROVAL_BOT" if is_bot(rec_msg) else "OWNER_APPROVAL_RECOMMENDATION_AUTHOR")
+    app_ts_val, rec_ts_val = parse_ts(wanted), parse_ts(rec_ts)
+    if app_ts_val is None or rec_ts_val is None or rec_ts_val >= app_ts_val:
+        fail("OWNER_APPROVAL_RECOMMENDATION_ORDER")
+    app_thread = approval.get("thread_ts")
+    rec_thread = rec_msg.get("thread_ts")
+    if isinstance(app_thread, str) and app_thread:
+        if rec_ts != app_thread and rec_thread != app_thread:
+            fail("OWNER_APPROVAL_RECOMMENDATION_THREAD")
+    elif isinstance(rec_thread, str) and rec_thread and rec_thread != rec_ts:
+        fail("OWNER_APPROVAL_RECOMMENDATION_THREAD")
     res = listed_code(rec_msg.get("text"), ("반영", "개발", "유지", "머지") if blanket else ("반영", "승인", "유지", "머지"))
     if res:
         fail(res)
     succeed(one_line, rec_ts)
 
-if fixture:
-    try:
-        payload = json.loads(Path(fixture).read_text(encoding="utf-8"))
-        if not isinstance(payload, dict) or payload.get("ok") is False or payload.get("error"):
-            fail("OWNER_APPROVAL_SLACK_FAILED")
-        msgs = payload.get("messages") if payload.get("messages") is not None else ([payload] if "user" in payload or "bot_id" in payload else None)
-        if not isinstance(msgs, list):
-            fail("OWNER_APPROVAL_SLACK_FAILED")
-    except SystemExit:
-        raise
-    except Exception:
-        fail("OWNER_APPROVAL_SLACK_FAILED")
-    def find_msg(ts):
-        m = [x for x in msgs if isinstance(x, dict) and x.get("ts") == ts]
-        if not m:
-            fail("OWNER_APPROVAL_NOT_FOUND")
-        return m[0], (m[0].get("channel") if isinstance(m[0].get("channel"), str) and m[0].get("channel") else payload.get("channel", ""))
-    app, ch = find_msg(wanted)
-    rec, rch = find_msg(rec_ts) if rec_ts else (None, "")
-    decide(app, ch, rec, rch)
-
 try:
-    if not token_file:
+    if not isinstance(token_file, str) or not token_file.strip():
         fail("OWNER_APPROVAL_SLACK_FAILED")
     secret = Path(token_file).read_text(encoding="utf-8").strip()
+    if not secret or any(ch in secret for ch in ("\r", "\n", '"', "\\")):
+        fail("OWNER_APPROVAL_SLACK_FAILED")
     app = lookup_slack(secret, wanted)
     rec = lookup_slack(secret, rec_ts) if rec_ts else None
 except SystemExit:

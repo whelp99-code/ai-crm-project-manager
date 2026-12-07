@@ -173,10 +173,12 @@ if [[ $# -eq 4 && "$1" == --user && "$2" == is-active && "$3" == --quiet && "$4"
 fi
 exec "$node" "$commands" systemctl "$@"
 `, { mode: 0o755 });
-    for (const name of ["git", "journalctl", "docker", "curl", "pnpm"]) {
+    for (const name of ["git", "journalctl", "docker", "pnpm"]) {
       writeFileSync(join(root, "bin", name),
         `#!/bin/sh\nCRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} ${name} "$@"\n`, { mode: 0o755 });
     }
+    writeFileSync(join(root, "bin", "curl"),
+      `#!/bin/sh\ncase "$*" in *https://slack.com/api/*) unset NODE_OPTIONS ;; esac\nCRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} curl "$@"\n`, { mode: 0o755 });
     const scripts = join(root, "deploy");
     mkdirSync(scripts);
     const stageScript = source => {
@@ -188,23 +190,58 @@ exec "$node" "$commands" systemctl "$@"
     stageScript("deploy/require-owner-approval.sh");
     const contenderScript = options.contenderScript ? stageScript(options.contenderScript) : script;
     const approvalConfig = join(root, "owner-approval.json");
+    const botTokenFile = join(root, "slack-bot-token");
     const slackFixture = join(root, "slack-fixture.json");
     const approvalRecord = join(root, "approval-record.jsonl");
     if (options.ownerApproval !== "missing") {
+      if (options.ownerApproval !== "missingToken") {
+        writeFileSync(botTokenFile, "xoxb-fixture-token\n", { mode: 0o600 });
+      }
       writeFileSync(approvalConfig, JSON.stringify({
         owner_id: "UOWNERFIXTURE",
         dori_id: "UDORIFIXTURE",
         decision_channel: "CDECISIONFIX",
+        ...(options.ownerApproval === "missingToken" ? {} : { bot_token_file: botTokenFile }),
         allowed_decisions: ["12"],
+      }), { mode: 0o600 });
+      const approvalMessage = options.ownerApproval === "delegatedFutureRec" || options.ownerApproval === "delegatedWrongThread" || options.ownerApproval === "delegatedValid"
+        ? {
+            ts: "1790000001.000100",
+            user: "UOWNERFIXTURE",
+            text: "추천대로 진행",
+            ...(options.ownerApproval === "delegatedWrongThread" ? { thread_ts: "1790000000.000010" }
+              : options.ownerApproval === "delegatedValid" ? { thread_ts: "1790000000.000100" } : {}),
+          }
+        : {
+            ts: "1790000001.000100",
+            user: options.ownerApproval === "wrongUser" ? "UOTHERUSER" : "UOWNERFIXTURE",
+            text: options.ownerApproval === "denied" ? "12 보류"
+              : options.ownerApproval === "negated" ? "12 승인하지 마세요" : "12 반영",
+          };
+      const recommendationMessage = options.ownerApproval === "delegatedFutureRec"
+        ? { ts: "1790000002.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
+        : options.ownerApproval === "delegatedWrongThread"
+          ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
+          : options.ownerApproval === "delegatedValid"
+            ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
+            : null;
+      writeFileSync(slackFixture, JSON.stringify({
+        ok: true,
+        channel: "CDECISIONFIX",
+        messages: recommendationMessage ? [approvalMessage, recommendationMessage] : [approvalMessage],
+      }), { mode: 0o600 });
+    }
+    const bypassedFixture = join(root, "bypass-fixture.json");
+    if (options.ownerApproval === "fixtureEnvBypass") {
+      writeFileSync(bypassedFixture, JSON.stringify({
+        ok: true,
+        channel: "CDECISIONFIX",
+        messages: [{ ts: "1790000001.000100", user: "UOWNERFIXTURE", text: "12 반영" }],
       }), { mode: 0o600 });
       writeFileSync(slackFixture, JSON.stringify({
         ok: true,
         channel: "CDECISIONFIX",
-        messages: [{
-          ts: "1790000001.000100",
-          user: options.ownerApproval === "wrongUser" ? "UOTHERUSER" : "UOWNERFIXTURE",
-          text: options.ownerApproval === "denied" ? "12 보류" : "12 반영",
-        }],
+        messages: [{ ts: "1790000001.000100", user: "UOWNERFIXTURE", text: "12 보류" }],
       }), { mode: 0o600 });
     }
     writeFileSync(join(root, "bin", "flock"), `#!/bin/sh
@@ -219,12 +256,18 @@ test -z "\${CRM_TEST_STOP_AT_LOCK:-}" || exit 1
 exec /usr/bin/flock "$@"
 `, { mode: 0o755 });
     const humanBefore = readText(humanEnv), ownerBefore = readText(newAuth), oldBefore = readText(oldAuth);
+    const recommendationTs = options.ownerApproval === "delegatedFutureRec"
+      ? "1790000002.000100"
+      : (options.ownerApproval === "delegatedWrongThread" || options.ownerApproval === "delegatedValid")
+        ? "1790000000.000100"
+        : "";
     const env = { HOME: root, PATH: `${root}/bin:/usr/bin:/bin`, NODE_OPTIONS: `--import=${hooks}`,
         CRM_TEST_ROOT: root, CRM_TARGET_SHA: target,
         CRM_OWNER_APPROVAL_CONFIG: approvalConfig,
-        DEPLOY_SLACK_FIXTURE: slackFixture,
+        ...(options.ownerApproval === "fixtureEnvBypass" ? { DEPLOY_SLACK_FIXTURE: bypassedFixture } : {}),
         DEPLOY_APPROVAL_RECORD: approvalRecord,
         CRM_DECISION_NUMBER: "12",
+        ...(recommendationTs ? { CRM_OWNER_RECOMMENDATION_TS: recommendationTs } : {}),
         ...(options.ownerApproval === "missing"
           ? { CRM_DEPLOY_APPROVAL: "approved" }
           : { CRM_OWNER_APPROVAL_TS: "1790000001.000100" }),

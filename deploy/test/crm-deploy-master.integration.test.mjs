@@ -13,38 +13,21 @@ function restored(result) {
 }
 
 describe("PR63 deployment runtime regressions", () => {
-  it("rejects approval supplied only as an environment string without opening the lock", async () => {
-    await withDeployment({ ownerApproval: "missing" }, result => {
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain("reason=operator_approval_required");
-      expect(result.approvalLockEvents).toEqual([]);
-      expect(result.approvalRecorded).toBe(false);
-      expect(result.lockCreated).toBe(false);
-    });
-  });
+  it.each(["missing", "denied", "wrongUser", "negated", "delegatedFutureRec", "delegatedWrongThread", "fixtureEnvBypass", "missingToken"])(
+    "leaves the lock untouched when owner approval fails (%s)",
+    async ownerApproval => {
+      await withDeployment({ ownerApproval }, result => {
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("reason=operator_approval_required");
+        expect(result.approvalLockEvents).toEqual([]);
+        expect(result.approvalRecorded).toBe(false);
+        expect(result.lockCreated).toBe(false);
+      });
+    },
+  );
 
-  it("leaves the lock untouched when the owner approval verifier rejects a held Slack message", async () => {
-    await withDeployment({ ownerApproval: "denied" }, result => {
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain("reason=operator_approval_required");
-      expect(result.approvalLockEvents).toEqual([]);
-      expect(result.approvalRecorded).toBe(false);
-      expect(result.lockCreated).toBe(false);
-    });
-  });
-
-  it("leaves the lock untouched when the Slack approval author is not the configured owner", async () => {
-    await withDeployment({ ownerApproval: "wrongUser" }, result => {
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain("reason=operator_approval_required");
-      expect(result.approvalLockEvents).toEqual([]);
-      expect(result.approvalRecorded).toBe(false);
-      expect(result.lockCreated).toBe(false);
-    });
-  });
-
-  it("attempts the lock only after the shipped owner approval verifier records approval", async () => {
-    await withDeployment({ stopAtLock: true }, result => {
+  it.each(["direct", "delegatedValid"])("attempts the lock only after the shipped owner approval verifier records approval (%s)", async ownerApproval => {
+    await withDeployment({ ownerApproval, stopAtLock: true }, result => {
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("reason=deployment_in_progress");
       expect(result.approvalLockEvents).toEqual(["approval_verified_before_flock", "flock"]);

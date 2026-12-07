@@ -347,6 +347,25 @@ async function main() {
   }
   if (name === "curl") {
     const url = args.at(-1);
+    if (url.startsWith("https://slack.com/api/")) {
+      let stdinText = "";
+      for await (const chunk of process.stdin) stdinText += chunk;
+      const tokenPath = join(root, "slack-bot-token");
+      const token = existsSync(tokenPath) ? readFileSync(tokenPath, "utf8").trim() : "";
+      if (!token || !args.includes("-K") || !args.includes("-") || !stdinText.includes(`header = "Authorization: Bearer ${token}"`)) {
+        process.stdout.write(JSON.stringify({ ok: false, error: "invalid_auth" }));
+        return 0;
+      }
+      const payload = JSON.parse(readFileSync(join(root, "slack-fixture.json"), "utf8"));
+      if (payload.ok === false || payload.error) {
+        process.stdout.write(JSON.stringify(payload));
+        return 0;
+      }
+      const queryTs = new URL(url).searchParams.get("ts") || new URL(url).searchParams.get("latest") || "";
+      const messages = (payload.messages ?? []).filter(msg => msg?.ts === queryTs);
+      process.stdout.write(JSON.stringify({ ok: true, channel: payload.channel, messages }));
+      return 0;
+    }
     if (url.startsWith("https://identity.invalid/")) {
       event({ name, args });
       const expected = new URL(url).pathname === "/health" ? "ok" : "ready";
