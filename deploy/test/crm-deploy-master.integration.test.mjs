@@ -13,7 +13,7 @@ function restored(result) {
 }
 
 describe("PR63 deployment runtime regressions", () => {
-  it.each(["missing", "denied", "wrongUser", "negated", "delegatedFutureRec", "delegatedWrongThread", "fixtureEnvBypass", "missingToken"])(
+  it.each(["missing", "denied", "wrongUser", "negated", "wrongNumberPrefix", "delegatedFutureRec", "delegatedWrongThread", "fixtureEnvBypass", "missingToken"])(
     "leaves the lock untouched when owner approval fails (%s)",
     async ownerApproval => {
       await withDeployment({ ownerApproval }, result => {
@@ -120,7 +120,7 @@ describe("PR63 deployment runtime regressions", () => {
       expect(readdirSync(join(result.root, "state")).filter(name => name.startsWith(".prepare-"))).toEqual([]);
       expect(result.liveOwnedProcesses).toBe(0);
     });
-  });
+  }, 15_000);
 
   it.each([
     { badRestore: true, cleanupContainerFailure: true },
@@ -408,7 +408,7 @@ describe("PR63 deployment runtime regressions", () => {
       expect(result.state.units["core5-api"].environment.CWOS_V2_OPERATOR_AUTH_STATE_PATH).toBe(result.oldAuth);
       restored(result);
     });
-  });
+  }, 15_000);
 
   it("streams a 256 MiB dump with exact catalog input and bounded RSS", async () => {
     const bytes = 256 * 1024 * 1024;

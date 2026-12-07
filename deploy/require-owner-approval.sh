@@ -115,7 +115,7 @@ def is_affirmative(segment, verbs):
 def phrase_code(text, verbs):
     body = str(text or "")
     n = re.escape(number)
-    item_pat = re.compile(rf"(?<![0-9]){n}{sep}([^\n]*?)(?=(?:(?<![0-9])[0-9]+{sep})|\n|$)")
+    item_pat = re.compile(rf"(?<![0-9]){n}(?![0-9]){sep}([^\n]*?)(?=(?:(?<![0-9])[0-9]+{sep})|\n|$)")
     segments = [m.group(1) for m in item_pat.finditer(body)]
     if not segments:
         return "OWNER_APPROVAL_HELD" if NEG_RE.search(body) and re.search(rf"(?<![0-9]){n}(?![0-9])", body) else "OWNER_APPROVAL_PHRASE"

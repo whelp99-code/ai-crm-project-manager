@@ -177,8 +177,31 @@ exec "$node" "$commands" systemctl "$@"
       writeFileSync(join(root, "bin", name),
         `#!/bin/sh\nCRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} ${name} "$@"\n`, { mode: 0o755 });
     }
-    writeFileSync(join(root, "bin", "curl"),
-      `#!/bin/sh\ncase "$*" in *https://slack.com/api/*) unset NODE_OPTIONS ;; esac\nCRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} curl "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(root, "bin", "curl"), `#!/bin/bash
+if [[ $# -gt 0 && "\${!#}" == https://slack.com/api/* ]]; then
+  case "$CRM_TEST_ROOT" in
+    /tmp/crm-deploy-test-*) ;;
+    *) exit 1 ;;
+  esac
+  has_cfg=0
+  for ((i = 1; i < $#; i++)); do
+    j=$((i + 1))
+    if [[ "\${!i}" == "-K" && "\${!j}" == "-" ]]; then
+      has_cfg=1
+      break
+    fi
+  done
+  token=$(tr -d '\\r\\n' < "$CRM_TEST_ROOT/slack-bot-token" 2>/dev/null || true)
+  stdin_cfg=$(cat)
+  if [[ $has_cfg -ne 1 || -z "$token" || "$stdin_cfg" != *"Authorization: Bearer $token"* ]]; then
+    printf '{"ok":false,"error":"invalid_auth"}\\n'
+    exit 0
+  fi
+  cat "$CRM_TEST_ROOT/slack-fixture.json"
+  exit 0
+fi
+CRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} curl "$@"
+`, { mode: 0o755 });
     const scripts = join(root, "deploy");
     mkdirSync(scripts);
     const stageScript = source => {
@@ -216,7 +239,8 @@ exec "$node" "$commands" systemctl "$@"
             ts: "1790000001.000100",
             user: options.ownerApproval === "wrongUser" ? "UOTHERUSER" : "UOWNERFIXTURE",
             text: options.ownerApproval === "denied" ? "12 보류"
-              : options.ownerApproval === "negated" ? "12 승인하지 마세요" : "12 반영",
+              : options.ownerApproval === "negated" ? "12 승인하지 마세요"
+                : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : "12 반영",
           };
       const recommendationMessage = options.ownerApproval === "delegatedFutureRec"
         ? { ts: "1790000002.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
