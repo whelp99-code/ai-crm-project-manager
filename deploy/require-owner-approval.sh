@@ -100,7 +100,7 @@ if isinstance(allowed, list) and number not in [str(x) for x in allowed]:
 
 sep = r"(?:번)?[ \t\-.:,)]*"
 NEG_RE = re.compile(
-    r"(?:보류|되돌|취소|거부|거절|반대|중단|금지|불가|미승인|비승인|철회|말[고아]|마세|마라|"
+    r"(?:보류|되돌|취소|거부|거절|반대|중단|금지|불가|미승인|비승인|철회|제외|빼고|말[고아]|마세|마라|"
     r"하지\s*(?:마|않)|않(?:[는은도아]|습)|못\s*(?:해|함|하)|(?<![가-힣])안\s*(?:해|됨|돼|함|하|되|좋)|아니|[?？])"
 )
 
@@ -189,6 +189,13 @@ def decide(approval, ch, rec_msg=None, rec_ch=""):
         fail("OWNER_APPROVAL_PHRASE")
     if NEG_RE.search(str(text)):
         fail("OWNER_APPROVAL_HELD")
+    mentioned_nums = re.findall(r"(?<![A-Za-z0-9_.:])[0-9]+(?![0-9.])", str(text))
+    if mentioned_nums:
+        n_esc = re.escape(number)
+        num_tok = r"[0-9]+(?:번)?(?:만|은|는|도)?"
+        scoped_pat = rf"(?<![0-9]){n_esc}(?![0-9])(?:번)?(?:만|은|는|도)?(?:[ \t,·/&]+{num_tok})*[ \t\-.:,)]*(?:추천대로|모두[ \t]+(?:진행|승인|반영)|(?:반영|승인|유지)(?:해|합|하|진행|완료|됨|$))"
+        if number not in mentioned_nums or re.search(scoped_pat, str(text)) is None:
+            fail("OWNER_APPROVAL_PHRASE")
     if not rec_ts:
         fail("OWNER_APPROVAL_RECOMMENDATION_REQUIRED")
     if rec_msg is None:
@@ -200,6 +207,11 @@ def decide(approval, ch, rec_msg=None, rec_ch=""):
     app_ts_val, rec_ts_val = parse_ts(wanted), parse_ts(rec_ts)
     if app_ts_val is None or rec_ts_val is None or rec_ts_val >= app_ts_val:
         fail("OWNER_APPROVAL_RECOMMENDATION_ORDER")
+    edited_raw = rec_msg.get("edited")
+    if edited_raw is not None:
+        edited_ts = parse_ts(edited_raw.get("ts") if isinstance(edited_raw, dict) else None)
+        if edited_ts is None or edited_ts >= app_ts_val:
+            fail("OWNER_APPROVAL_RECOMMENDATION_EDITED")
     app_thread = approval.get("thread_ts")
     rec_thread = rec_msg.get("thread_ts")
     if isinstance(app_thread, str) and app_thread:

@@ -23,7 +23,7 @@ function restored(result) {
 }
 
 describe("PR65 deployment runtime regressions", () => {
-  it.each(["missing", "denied", "wrongUser", "negated", "wrongNumberPrefix", "delegatedFutureRec", "delegatedWrongThread", "fixtureEnvBypass", "missingToken"])(
+  it.each(["missing", "denied", "wrongUser", "negated", "wrongNumberPrefix", "delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "fixtureEnvBypass", "missingToken"])(
     "leaves the lock untouched when owner approval fails (%s)",
     async ownerApproval => {
       await withDeployment({ ownerApproval }, result => {
@@ -36,7 +36,7 @@ describe("PR65 deployment runtime regressions", () => {
     },
   );
 
-  it.each(["direct", "delegatedValid"])("attempts the lock only after the shipped owner approval verifier records approval (%s)", async ownerApproval => {
+  it.each(["direct", "delegatedValid", "delegatedSameScope"])("attempts the lock only after the shipped owner approval verifier records approval (%s)", async ownerApproval => {
     await withDeployment({ ownerApproval, stopAtLock: true }, result => {
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("reason=deployment_in_progress");
