@@ -23,6 +23,33 @@ function restored(result) {
 }
 
 describe("PR65 deployment runtime regressions", () => {
+  it("rejects approval supplied only as an environment string without opening the lock", async () => {
+    await withDeployment({ ownerApproval: "missing" }, result => {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("reason=operator_approval_required");
+      expect(result.approvalLockEvents).toEqual([]);
+      expect(result.lockCreated).toBe(false);
+    });
+  });
+
+  it("leaves the lock untouched when the owner approval verifier rejects the run", async () => {
+    await withDeployment({ ownerApproval: "denied" }, result => {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("reason=operator_approval_required");
+      expect(result.approvalLockEvents).toEqual(["approval"]);
+      expect(result.lockCreated).toBe(false);
+    });
+  });
+
+  it("attempts the lock after verifying owner approval", async () => {
+    await withDeployment({ stopAtLock: true }, result => {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("reason=deployment_in_progress");
+      expect(result.approvalLockEvents).toEqual(["approval", "flock"]);
+      expect(result.lockCreated).toBe(true);
+    });
+  });
+
   it.each([
     { DATABASE_URL: "postgresql://runtime_api@wrong.invalid/fixture" },
     { DATABASE_URL: "postgresql://runtime_api@127.0.0.1:5433/fixture" },

@@ -5,23 +5,39 @@ set -euo pipefail
 umask 077
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' 'Preparation artifact; no activation without separate operator approval.' \
-    'Required: CRM_DEPLOY_APPROVAL=approved CRM_TARGET_SHA=<full40> CRM_WEB_ORIGIN=https://<approved-origin>' \
+    'Owner approval must be verified by require-owner-approval.sh beside this script.' \
+    'Required: CRM_TARGET_SHA=<full40> CRM_WEB_ORIGIN=https://<approved-origin>' \
     'OPERATOR_AUTH_API_BASE_URL=https://<approved-private-identity-origin>' \
     'CWOS_V2_OPERATOR_AUTH_STATE_PATH=<new owner-enrolled bcrypt state>' \
-    'Optional: CRM_REPO_ROOT CRM_STATE_ROOT CRM_UNIT_ROOT CRM_NODE_BIN CRM_PNPM_BIN CRM_BUILD_SLOT CRM_PG_IMAGE CRM_PROC_ROOT'
+    'Optional: CRM_OWNER_APPROVAL_TS CRM_OWNER_RECOMMENDATION_TS CRM_DECISION_NUMBER CRM_REPO_ROOT CRM_STATE_ROOT CRM_UNIT_ROOT CRM_NODE_BIN CRM_PNPM_BIN CRM_BUILD_SLOT CRM_PG_IMAGE CRM_PROC_ROOT'
   exit 0
 fi
 [[ $# == 0 ]] || { printf '%s\n' 'CRM_ARGUMENTS_REJECTED' >&2; exit 64; }
-[[ ${CRM_DEPLOY_APPROVAL:-} == approved ]] || {
-  printf '%s\n' 'CRM_DEPLOY_REFUSED_OR_FAILED stage=prerequisites reason=operator_approval_required' >&2
-  exit 1
-}
 [[ ${CRM_TARGET_SHA:-} =~ ^[0-9a-f]{40}$ ]] || {
   printf '%s\n' 'CRM_DEPLOY_REFUSED_OR_FAILED stage=prerequisites reason=target_sha_required' >&2
   exit 1
 }
-export CRM_REPO_ROOT=${CRM_REPO_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+export CRM_REPO_ROOT=${CRM_REPO_ROOT:-$(cd -- "$script_dir/.." && pwd)}
 NODE=${CRM_NODE_BIN:-$HOME/.nvm/versions/node/v22.23.2/bin/node}
+approval_verifier="$script_dir/require-owner-approval.sh"
+if [[ ! -r $approval_verifier ]] || ! (
+  unset CRM_DEPLOY_APPROVAL approval_ts recommendation_ts dry mode decision_number
+  # shellcheck source=/dev/null
+  source "$approval_verifier"
+  declare -F require_owner_approval >/dev/null 2>&1 || exit 2
+  if declare -F parse_deploy_flags >/dev/null 2>&1; then
+    flag_args=()
+    [[ -n ${CRM_OWNER_APPROVAL_TS:-} ]] && flag_args+=(--owner-approval-ts "$CRM_OWNER_APPROVAL_TS")
+    [[ -n ${CRM_OWNER_RECOMMENDATION_TS:-} ]] && flag_args+=(--recommendation-ts "$CRM_OWNER_RECOMMENDATION_TS")
+    parse_deploy_flags ${flag_args[@]+"${flag_args[@]}"}
+  fi
+  decision_number=${CRM_DECISION_NUMBER:-12}
+  require_owner_approval
+); then
+  printf '%s\n' 'CRM_DEPLOY_REFUSED_OR_FAILED stage=prerequisites reason=operator_approval_required' >&2
+  exit 1
+fi
 # Both deployment entrypoints serialize the shared units through cleanup.
 lock_dir=${CRM_UNIT_ROOT:-$HOME/.config/systemd/user}
 mkdir -p -- "$lock_dir"
@@ -291,7 +307,6 @@ async function rollback() {
 
 async function main() {
   if (!process.versions.node.startsWith("22.")) throw new Error("node22_required");
-  if (process.env.CRM_DEPLOY_APPROVAL !== "approved") throw new Error("operator_approval_required");
   const origin = process.env.CRM_WEB_ORIGIN;
   const identityOrigin = process.env.OPERATOR_AUTH_API_BASE_URL;
   for (const value of [origin, identityOrigin]) {
@@ -512,7 +527,7 @@ try {
   await main();
 } catch (error) {
   const failedStage = stage;
-  const safeReason = /^(operator_approval_required|production_https_origins_required|owner_enrollment_required|new_bcrypt_enrollment_required|legacy_auth_state_must_be_preserved|environment_value_rejected|source_pin_mismatch|baseline_changed|dropin_changed|immutable_release_exists|private_file_required|database_profile_invalid|empty_dump|startup_timeout|startup_watch_ended|health_not_200|web_origin_not_ready|runtime_process_unavailable|runtime_environment_mismatch|runtime_working_directory_mismatch|runtime_manifest_invalid|runtime_page_prerendered|node22_required|[a-z0-9_]+_exit_(\d+|null))$/;
+  const safeReason = /^(production_https_origins_required|owner_enrollment_required|new_bcrypt_enrollment_required|legacy_auth_state_must_be_preserved|environment_value_rejected|source_pin_mismatch|baseline_changed|dropin_changed|immutable_release_exists|private_file_required|database_profile_invalid|empty_dump|startup_timeout|startup_watch_ended|health_not_200|web_origin_not_ready|runtime_process_unavailable|runtime_environment_mismatch|runtime_working_directory_mismatch|runtime_manifest_invalid|runtime_page_prerendered|node22_required|[a-z0-9_]+_exit_(\d+|null))$/;
   const reason = interruptedSignal ? `interrupted_${interruptedSignal}`
     : typeof error?.message === "string" && (safeReason.test(error.message)
       || ["identity_not_ready", "runtime_database_identity_mismatch"].includes(error.message))

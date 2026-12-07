@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdtempSync } from "node:fs";
 import { configuration, saveState } from "./command.mjs";
@@ -177,9 +177,49 @@ exec "$node" "$commands" systemctl "$@"
       writeFileSync(join(root, "bin", name),
         `#!/bin/sh\nCRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} ${name} "$@"\n`, { mode: 0o755 });
     }
+    const scripts = join(root, "deploy");
+    mkdirSync(scripts);
+    const stageScript = source => {
+      const script = join(scripts, basename(source));
+      copyFileSync(resolve(repo, source), script);
+      return script;
+    };
+    const script = stageScript(options.script ?? "deploy/crm-deploy-master.sh");
+    const contenderScript = options.contenderScript ? stageScript(options.contenderScript) : script;
+    if (options.ownerApproval !== "missing") {
+      writeFileSync(join(scripts, "require-owner-approval.sh"), `#!/bin/bash
+parse_deploy_flags() {
+  approval_ts=""
+  recommendation_ts=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --owner-approval-ts) approval_ts="$2"; shift 2 ;;
+      --recommendation-ts) recommendation_ts="$2"; shift 2 ;;
+      *) exit 2 ;;
+    esac
+  done
+}
+require_owner_approval() {
+  printf '%s\\n' approval >> "$CRM_TEST_ROOT/approval-lock-events"
+  if [ -n "\${CRM_TEST_STOP_AT_LOCK:-}" ]; then
+    test ! -e "$CRM_UNIT_ROOT/.crm-deploy.lock"
+  fi
+  test -z "\${CRM_DEPLOY_APPROVAL+x}"
+  return ${options.ownerApproval === "denied" ? 2 : 0}
+}
+`, { mode: 0o700 });
+    }
+    writeFileSync(join(root, "bin", "flock"), `#!/bin/sh
+set -eu
+printf '%s\\n' flock >> "$CRM_TEST_ROOT/approval-lock-events"
+test -z "\${CRM_TEST_STOP_AT_LOCK:-}" || exit 1
+exec /usr/bin/flock "$@"
+`, { mode: 0o755 });
     const humanBefore = readText(humanEnv), ownerBefore = readText(newAuth), oldBefore = readText(oldAuth);
     const env = { HOME: root, PATH: `${root}/bin:/usr/bin:/bin`, NODE_OPTIONS: `--import=${hooks}`,
-        CRM_TEST_ROOT: root, CRM_DEPLOY_APPROVAL: "approved", CRM_TARGET_SHA: target,
+        CRM_TEST_ROOT: root, CRM_TARGET_SHA: target,
+        ...(options.ownerApproval ? { CRM_DEPLOY_APPROVAL: "approved" } : {}),
+        ...(options.stopAtLock ? { CRM_TEST_STOP_AT_LOCK: "1" } : {}),
         CRM_NODE_BIN: node, CRM_PNPM_BIN: join(root, "bin/pnpm"),
         CRM_REPO_ROOT: join(root, "source"), CRM_STATE_ROOT: join(root, "state"), CRM_UNIT_ROOT: join(root, "units"),
         CRM_PROC_ROOT: join(root, "proc"), CRM_LEGACY_REVIEW_ROOT: join(root, "legacy-review"),
@@ -195,7 +235,6 @@ exec "$node" "$commands" systemctl "$@"
         if (file === "dump-held") { subscription.close(); resolve(); }
       });
     }) : null;
-    const script = resolve(repo, options.script ?? "deploy/crm-deploy-master.sh");
     const primary = launch("bash", [script], env);
     let contender, lockHeld;
     const lock = join(root, "units/.crm-deploy.lock");
@@ -205,7 +244,7 @@ exec "$node" "$commands" systemctl "$@"
       })]);
       lockHeld = (await launch("flock", ["--nonblock", lock, "true"], env).outcome).code === 1;
       try {
-        contender = await launch("bash", [resolve(repo, options.contenderScript ?? script)],
+        contender = await launch("bash", [contenderScript],
           { ...env, CRM_TEST_CONTENDER: "1", CRM_TARGET_SHA: options.contenderTarget ?? target }).outcome;
       } finally { writeFileSync(join(root, "dump-release"), "continue"); }
     }
@@ -230,7 +269,10 @@ exec "$node" "$commands" systemctl "$@"
     for (let remaining = fixture.dumpBytes; remaining > 0; remaining -= chunk.length) {
       expectedHash.update(chunk.subarray(0, Math.min(remaining, chunk.length)));
     }
+    const approvalLockLog = join(root, "approval-lock-events");
+    const approvalLockEvents = existsSync(approvalLockLog) ? readText(approvalLockLog).trim().split("\n") : [];
     await inspect({ ...outcome, root, release, dropins, units, originals, events,
+      approvalLockEvents, lockCreated: existsSync(lock),
       contender, retry, lockHeld, lockReleased, liveOwnedProcesses,
       oldAuth, newAuth, humanEnv, humanBefore, ownerBefore, oldBefore,
       childExits: readdirSync(root).filter(name => name.startsWith("exit-")).map(name => readJson(join(root, name))),
