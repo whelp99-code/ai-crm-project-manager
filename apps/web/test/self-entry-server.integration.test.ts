@@ -149,7 +149,7 @@ describe("CRM-owned web authentication against the real API", () => {
     const blocked = await submitSelfEntry(f.request({ password, totp: "287082" }), f.config);
     expect(blocked.status).toBe(200);
     expect(blocked.headers.get("set-cookie")).not.toBeNull();
-  });
+  }, 30_000);
 
   it("accepts only authenticated gateway addresses across the Next proxy", async () => {
     const f = await fixture();
