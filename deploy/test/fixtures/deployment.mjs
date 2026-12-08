@@ -246,7 +246,9 @@ CRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.string
             text: options.ownerApproval === "denied" ? "12 보류"
               : options.ownerApproval === "negated" ? "12 승인하지 마세요"
                 : options.ownerApproval === "approvalRequest" ? "12 승인 요청"
-                  : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : "12 반영",
+                : options.ownerApproval === "directGrouped" ? "12, 13 승인"
+                  : options.ownerApproval === "directGroupedHeld" ? "12 보류, 13 승인"
+                    : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : "12 반영",
           };
       const recommendationMessage = options.ownerApproval === "delegatedFutureRec"
         ? { ts: "1790000002.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
