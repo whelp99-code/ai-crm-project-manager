@@ -227,13 +227,15 @@ CRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.string
         ...(options.ownerApproval === "missingToken" ? {} : { bot_token_file: botTokenFile }),
         allowed_decisions: ["12"],
       }), { mode: 0o600 });
-      const delegatedMode = ["delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval);
+      const delegatedMode = ["delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval);
       const approvalMessage = delegatedMode
         ? {
             ts: "1790000001.000100",
             user: "UOWNERFIXTURE",
             text: options.ownerApproval === "delegatedOtherScope" ? "13번만 추천대로 진행"
-              : options.ownerApproval === "delegatedSameScope" ? "12, 13 추천대로 진행" : "추천대로 진행",
+              : options.ownerApproval === "delegatedRequest" ? "추천대로 진행 요청"
+                : options.ownerApproval === "blanketReview" ? "모두 진행 여부 검토"
+                  : options.ownerApproval === "delegatedSameScope" ? "12, 13 추천대로 진행" : "추천대로 진행",
             ...(options.ownerApproval === "delegatedWrongThread" ? { thread_ts: "1790000000.000010" }
               : options.ownerApproval !== "delegatedFutureRec"
                 ? { thread_ts: "1790000000.000100" } : {}),
@@ -288,7 +290,7 @@ exec /usr/bin/flock "$@"
     const humanBefore = readText(humanEnv), ownerBefore = readText(newAuth), oldBefore = readText(oldAuth);
     const recommendationTs = options.ownerApproval === "delegatedFutureRec"
       ? "1790000002.000100"
-      : ["delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval)
+      : ["delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval)
         ? "1790000000.000100"
         : "";
     const env = { HOME: root, PATH: `${root}/bin:/usr/bin:/bin`, NODE_OPTIONS: `--import=${hooks}`,

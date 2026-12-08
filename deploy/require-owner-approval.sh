@@ -105,6 +105,8 @@ NEG_RE = re.compile(
 )
 NON_CONSENT_RE = re.compile(r"(?:요청|필요|예정|검토|여부|제안|부탁|문의|논의|질문|확인[ \t]*(?:전|중|후|요)|반영[ \t]*전|승인[ \t]*전)")
 
+CONSENT_SUFFIX = r"(?:[ \t]*(?:하(?:세요|십시오)|합(?:니다)|해[ \t]*(?:줘|주(?:세요|십시오)?|요)?|완료|됨|[Oo][Kk]))?"
+
 def is_bot(msg):
     return not isinstance(msg, dict) or bool(msg.get("bot_id") or msg.get("app_id") or msg.get("bot_profile")) or msg.get("subtype") == "bot_message"
 
@@ -114,7 +116,7 @@ def is_affirmative(segment, verbs):
     v_pat = "|".join(verbs)
     aff = (
         rf"(?<![가-힣])(?:{v_pat})"
-        rf"(?:[ \t]*(?:하(?:세요|십시오)|합(?:니다)|해(?:줘|주(?:세요|십시오)?|요)?|진행(?:하(?:세요|십시오)|합(?:니다)|해(?:줘|주세요|요)?)?|완료|됨|[Oo][Kk]))?"
+        rf"(?:[ \t]*진행)?{CONSENT_SUFFIX}"
         rf"(?=$|[ \t]*[.,!;)*`\"\]]|[ \t]+(?:추천대로|배포|진행|$))"
     )
     return re.search(aff, segment) is not None
@@ -190,12 +192,23 @@ def decide(approval, ch, rec_msg=None, rec_ch=""):
     if direct == "":
         succeed(one_line)
     compact = re.sub(r"\s+", "", str(text))
-    blanket = re.search(r"모두[ \t]+(?:진행|승인|반영)", str(text)) is not None
-    delegated = "추천대로" in compact or compact in ("승인", "반영")
-    if not blanket and not delegated:
-        fail("OWNER_APPROVAL_PHRASE")
-    if NEG_RE.search(str(text)):
+    blanket_ok = re.search(
+        rf"(?<![가-힣])모두[ \t]+(?:진행|승인|반영){CONSENT_SUFFIX}"
+        r"(?=$|[ \t]*[.,!;)*`\"\n])",
+        str(text),
+    ) is not None
+    delegated_ok = compact in ("승인", "반영", "추천대로") or re.search(
+        rf"(?<![가-힣])추천대로(?:[ \t]+(?:진행|반영|승인|유지|배포))?{CONSENT_SUFFIX}"
+        r"(?=$|[ \t]*[.,!;)*`\"\n])",
+        str(text),
+    ) is not None
+    if NEG_RE.search(str(text)) and (blanket_ok or delegated_ok or "모두" in str(text) or "추천대로" in compact or compact in ("승인", "반영")):
         fail("OWNER_APPROVAL_HELD")
+    if NON_CONSENT_RE.search(str(text)):
+        fail("OWNER_APPROVAL_PHRASE")
+    if not blanket_ok and not delegated_ok:
+        fail("OWNER_APPROVAL_PHRASE")
+    blanket = blanket_ok
     mentioned_nums = re.findall(r"(?<![A-Za-z0-9_.:])[0-9]+(?![0-9.])", str(text))
     if mentioned_nums:
         n_esc = re.escape(number)
