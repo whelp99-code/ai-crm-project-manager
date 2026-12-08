@@ -13,6 +13,29 @@ function restored(result) {
 }
 
 describe("PR63 deployment runtime regressions", () => {
+  it.each(["missing", "denied", "wrongUser", "negated", "approvalRequest", "directGroupedHeld", "prefixedHold", "wrongNumberPrefix", "delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "fixtureEnvBypass", "missingToken"])(
+    "leaves the lock untouched when owner approval fails (%s)",
+    async ownerApproval => {
+      await withDeployment({ ownerApproval }, result => {
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("reason=operator_approval_required");
+        expect(result.approvalLockEvents).toEqual([]);
+        expect(result.approvalRecorded).toBe(false);
+        expect(result.lockCreated).toBe(false);
+      });
+    },
+  );
+
+  it.each(["direct", "directGrouped", "delegatedValid", "delegatedSameScope"])("attempts the lock only after the shipped owner approval verifier records approval (%s)", async ownerApproval => {
+    await withDeployment({ ownerApproval, stopAtLock: true }, result => {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("reason=deployment_in_progress");
+      expect(result.approvalLockEvents).toEqual(["approval_verified_before_flock", "flock"]);
+      expect(result.approvalRecorded).toBe(true);
+      expect(result.lockCreated).toBe(true);
+    });
+  });
+
   it.each([
     { DATABASE_URL: "postgresql://runtime_api@wrong.invalid/fixture" },
     { DATABASE_URL: "postgresql://runtime_api@127.0.0.1:5433/fixture" },
@@ -97,7 +120,7 @@ describe("PR63 deployment runtime regressions", () => {
       expect(readdirSync(join(result.root, "state")).filter(name => name.startsWith(".prepare-"))).toEqual([]);
       expect(result.liveOwnedProcesses).toBe(0);
     });
-  });
+  }, 15_000);
 
   it.each([
     { badRestore: true, cleanupContainerFailure: true },
@@ -385,7 +408,7 @@ describe("PR63 deployment runtime regressions", () => {
       expect(result.state.units["core5-api"].environment.CWOS_V2_OPERATOR_AUTH_STATE_PATH).toBe(result.oldAuth);
       restored(result);
     });
-  });
+  }, 15_000);
 
   it("streams a 256 MiB dump with exact catalog input and bounded RSS", async () => {
     const bytes = 256 * 1024 * 1024;

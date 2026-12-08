@@ -2,9 +2,9 @@ import fs from "node:fs";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
+import { assertSandboxRoot } from "./command.mjs";
 
-const root = process.env.CRM_TEST_ROOT;
-if (!root?.startsWith("/tmp/crm-deploy-test-")) throw new Error("sandbox required");
+const root = assertSandboxRoot(process.env.CRM_TEST_ROOT);
 const fixture = JSON.parse(fs.readFileSync(join(root, "fixture.json"), "utf8"));
 const originalKill = process.kill;
 process.kill = function (pid, signal) {

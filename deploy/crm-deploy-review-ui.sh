@@ -3,21 +3,37 @@ set -euo pipefail
 umask 077
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' 'Preparation artifact; no activation without separate operator approval.' \
-    'Required: CRM_DEPLOY_APPROVAL=approved CRM_TARGET_SHA=<full40>' \
+    'Owner approval is verified via require-owner-approval.sh beside this script and ~/.config/core5/owner-approval.json.' \
+    'Required: CRM_TARGET_SHA=<full40> CRM_OWNER_APPROVAL_TS=<slack-ts>' \
     'CRM_WEB_ORIGIN=https://<approved-origin> CRM_REVIEW_WEB_ORIGIN=https://<approved-review-origin>' \
     'OPERATOR_AUTH_API_BASE_URL=https://<approved-private-identity-origin>' \
     'CWOS_V2_OPERATOR_AUTH_STATE_PATH=<new owner-enrolled bcrypt state>' \
-    'Optional: CRM_REPO_ROOT CRM_STATE_ROOT CRM_UNIT_ROOT CRM_APP_ENV CRM_HUMAN_ENV' \
+    'Optional: CRM_OWNER_RECOMMENDATION_TS CRM_DECISION_NUMBER CRM_OWNER_APPROVAL_CONFIG CRM_REPO_ROOT CRM_STATE_ROOT CRM_UNIT_ROOT CRM_APP_ENV CRM_HUMAN_ENV' \
     'CRM_NODE_BIN CRM_PNPM_BIN CRM_BUILD_SLOT CRM_PG_IMAGE CRM_LEGACY_REVIEW_ROOT CRM_PROC_ROOT'
   exit 0
 fi
 [[ $# == 0 ]] || { printf '%s\n' 'CRM_ARGUMENTS_REJECTED' >&2; exit 64; }
-if [[ ${CRM_DEPLOY_APPROVAL:-} != approved ]]; then
-  printf '%s\n' 'CRM_DEPLOY_REFUSED_OR_FAILED stage=prerequisites reason=operator_approval_required' >&2
-  exit 1
-fi
 if [[ ! ${CRM_TARGET_SHA:-} =~ ^[0-9a-f]{40}$ ]]; then
   printf '%s\n' 'CRM_DEPLOY_REFUSED_OR_FAILED stage=prerequisites reason=target_sha_required' >&2
+  exit 1
+fi
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+approval_verifier="$script_dir/require-owner-approval.sh"
+if [[ ! -f $approval_verifier || ! -r $approval_verifier ]] || ! (
+  unset CRM_DEPLOY_APPROVAL approval_ts recommendation_ts dry mode decision_number
+  # shellcheck source=require-owner-approval.sh
+  source "$approval_verifier"
+  declare -F require_owner_approval >/dev/null 2>&1 || exit 2
+  if declare -F parse_deploy_flags >/dev/null 2>&1; then
+    flag_args=()
+    [[ -n ${CRM_OWNER_APPROVAL_TS:-} ]] && flag_args+=(--owner-approval-ts "$CRM_OWNER_APPROVAL_TS")
+    [[ -n ${CRM_OWNER_RECOMMENDATION_TS:-} ]] && flag_args+=(--recommendation-ts "$CRM_OWNER_RECOMMENDATION_TS")
+    parse_deploy_flags ${flag_args[@]+"${flag_args[@]}"}
+  fi
+  decision_number=${CRM_DECISION_NUMBER:-12}
+  require_owner_approval
+); then
+  printf '%s\n' 'CRM_DEPLOY_REFUSED_OR_FAILED stage=prerequisites reason=operator_approval_required' >&2
   exit 1
 fi
 NODE=${CRM_NODE_BIN:-$HOME/.nvm/versions/node/v22.23.2/bin/node}
@@ -41,7 +57,6 @@ if ! flock --nonblock 9; then
   printf '%s\n' 'CRM_DEPLOY_REFUSED_OR_FAILED stage=prerequisites reason=deployment_in_progress' >&2
   exit 1
 fi
-script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 export CRM_SCRIPT_REPO_DEFAULT=$(cd -- "$script_dir/.." && pwd)
 exec "$NODE" --input-type=module - <<'NODE'
 import { spawn } from "node:child_process";
@@ -422,7 +437,6 @@ function watchUnit(unit, pattern) {
 
 async function main() {
   if (!process.versions.node.startsWith("22.")) throw new Error("node22_required");
-  if (process.env.CRM_DEPLOY_APPROVAL !== "approved") throw new Error("operator_approval_required");
   if (!/^[0-9a-f]{40}$/.test(target ?? "")) throw new Error("target_sha_required");
   const origin = process.env.CRM_WEB_ORIGIN;
   const reviewOrigin = process.env.CRM_REVIEW_WEB_ORIGIN;
@@ -699,7 +713,7 @@ try {
   await main();
 } catch (error) {
   const failedStage = stage;
-  const safeReason = /^(operator_approval_required|production_https_origins_required|owner_enrollment_required|new_bcrypt_enrollment_required|legacy_auth_state_must_be_preserved|environment_value_rejected|source_pin_mismatch|target_sha_required|target_marker_missing|target_not_descendant|sql_delta_refused|baseline_changed|dropin_changed|review_baseline_changed|review_config_missing|immutable_release_exists|private_file_required|database_profile_invalid|empty_dump|startup_timeout|startup_watch_ended|health_not_200|web_origin_not_ready|origin_rejection_failed|candidate_api_not_401|legacy_review_not_ready|runtime_process_unavailable|runtime_environment_mismatch|runtime_working_directory_mismatch|runtime_execution_mismatch|runtime_manifest_invalid|runtime_page_prerendered|path_whitespace_rejected|node22_required|[a-z0-9_]+_exit_(\d+|null))$/;
+  const safeReason = /^(production_https_origins_required|owner_enrollment_required|new_bcrypt_enrollment_required|legacy_auth_state_must_be_preserved|environment_value_rejected|source_pin_mismatch|target_sha_required|target_marker_missing|target_not_descendant|sql_delta_refused|baseline_changed|dropin_changed|review_baseline_changed|review_config_missing|immutable_release_exists|private_file_required|database_profile_invalid|empty_dump|startup_timeout|startup_watch_ended|health_not_200|web_origin_not_ready|origin_rejection_failed|candidate_api_not_401|legacy_review_not_ready|runtime_process_unavailable|runtime_environment_mismatch|runtime_working_directory_mismatch|runtime_execution_mismatch|runtime_manifest_invalid|runtime_page_prerendered|path_whitespace_rejected|node22_required|[a-z0-9_]+_exit_(\d+|null))$/;
   const reason = interruptedSignal ? `interrupted_${interruptedSignal}`
     : typeof error?.message === "string" && (safeReason.test(error.message)
       || ["identity_not_ready", "runtime_database_identity_mismatch"].includes(error.message))

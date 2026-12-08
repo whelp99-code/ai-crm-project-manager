@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdtempSync } from "node:fs";
 import { configuration, saveState } from "./command.mjs";
@@ -111,10 +111,9 @@ export async function withDeployment(options, inspect) {
     writeFileSync(join(root, "bin/systemctl"), `#!/bin/bash
 node=${JSON.stringify(node)}
 commands=${JSON.stringify(commands)}
-case "$CRM_TEST_ROOT" in
-  /tmp/crm-deploy-test-*) ;;
-  *) exec "$node" "$commands" systemctl "$@" ;;
-esac
+if [[ "$CRM_TEST_ROOT" != ${JSON.stringify(root)} ]]; then
+  exec "$node" "$commands" systemctl "$@"
+fi
 if [[ $# -eq 5 && "$1" == --user && "$2" == show && "$4" == --property=MainPID && "$5" == --value && "$3" =~ ^core5-(api|web|review-ui)$ ]]; then
   state=$(<"$CRM_TEST_ROOT/state.json")
   pattern='"'"$3"'":\\{("pid":([0-9]+),"active":(true|false)|"active":(true|false),"pid":([0-9]+))'
@@ -173,13 +172,139 @@ if [[ $# -eq 4 && "$1" == --user && "$2" == is-active && "$3" == --quiet && "$4"
 fi
 exec "$node" "$commands" systemctl "$@"
 `, { mode: 0o755 });
-    for (const name of ["git", "journalctl", "docker", "curl", "pnpm"]) {
+    for (const name of ["git", "journalctl", "docker", "pnpm"]) {
       writeFileSync(join(root, "bin", name),
-        `#!/bin/sh\nCRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} ${name} "$@"\n`, { mode: 0o755 });
+        `#!/bin/sh\nCRM_TEST_ROOT=${JSON.stringify(root)} CRM_TEST_TMPDIR=${JSON.stringify(tmpdir())} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} ${name} "$@"\n`, { mode: 0o755 });
     }
+    writeFileSync(join(root, "bin", "curl"), `#!/bin/bash
+if [[ $# -gt 0 && "\${!#}" == https://slack.com/api/* ]]; then
+  if [[ "$CRM_TEST_ROOT" != ${JSON.stringify(root)} ]]; then
+    exit 1
+  fi
+  has_cfg=0
+  for ((i = 1; i < $#; i++)); do
+    j=$((i + 1))
+    if [[ "\${!i}" == "-K" && "\${!j}" == "-" ]]; then
+      has_cfg=1
+      break
+    fi
+  done
+  token=$(tr -d '\\r\\n' < "$CRM_TEST_ROOT/slack-bot-token" 2>/dev/null || true)
+  stdin_cfg=$(cat)
+  if [[ $has_cfg -ne 1 || -z "$token" || "$stdin_cfg" != *"Authorization: Bearer $token"* ]]; then
+    printf '{"ok":false,"error":"invalid_auth"}\\n'
+    exit 0
+  fi
+  cat "$CRM_TEST_ROOT/slack-fixture.json"
+  exit 0
+fi
+CRM_TEST_ROOT=${JSON.stringify(root)} CRM_TEST_TMPDIR=${JSON.stringify(tmpdir())} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} curl "$@"
+`, { mode: 0o755 });
+    const scripts = join(root, "deploy");
+    mkdirSync(scripts);
+    const stageScript = source => {
+      const script = join(scripts, basename(source));
+      copyFileSync(resolve(repo, source), script);
+      return script;
+    };
+    const script = stageScript(options.script ?? "deploy/crm-deploy-master.sh");
+    stageScript("deploy/require-owner-approval.sh");
+    const contenderScript = options.contenderScript ? stageScript(options.contenderScript) : script;
+    const approvalConfig = join(root, "owner-approval.json");
+    const botTokenFile = join(root, "slack-bot-token");
+    const slackFixture = join(root, "slack-fixture.json");
+    const approvalRecord = join(root, "approval-record.jsonl");
+    if (options.ownerApproval !== "missing") {
+      if (options.ownerApproval !== "missingToken") {
+        writeFileSync(botTokenFile, "xoxb-fixture-token\n", { mode: 0o600 });
+      }
+      writeFileSync(approvalConfig, JSON.stringify({
+        owner_id: "UOWNERFIXTURE",
+        dori_id: "UDORIFIXTURE",
+        decision_channel: "CDECISIONFIX",
+        ...(options.ownerApproval === "missingToken" ? {} : { bot_token_file: botTokenFile }),
+        allowed_decisions: ["12"],
+      }), { mode: 0o600 });
+      const delegatedMode = ["delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval);
+      const approvalMessage = delegatedMode
+        ? {
+            ts: "1790000001.000100",
+            user: "UOWNERFIXTURE",
+            text: options.ownerApproval === "delegatedOtherScope" ? "13번만 추천대로 진행"
+              : options.ownerApproval === "delegatedRequest" ? "추천대로 진행 요청"
+                : options.ownerApproval === "blanketReview" ? "모두 진행 여부 검토"
+                  : options.ownerApproval === "delegatedSameScope" ? "12, 13 추천대로 진행" : "추천대로 진행",
+            ...(options.ownerApproval === "delegatedWrongThread" ? { thread_ts: "1790000000.000010" }
+              : options.ownerApproval !== "delegatedFutureRec"
+                ? { thread_ts: "1790000000.000100" } : {}),
+          }
+        : {
+            ts: "1790000001.000100",
+            user: options.ownerApproval === "wrongUser" ? "UOTHERUSER" : "UOWNERFIXTURE",
+            text: options.ownerApproval === "denied" ? "12 보류"
+              : options.ownerApproval === "negated" ? "12 승인하지 마세요"
+                : options.ownerApproval === "approvalRequest" ? "12 승인 요청"
+                : options.ownerApproval === "directGrouped" ? "12, 13 승인"
+                  : options.ownerApproval === "directGroupedHeld" ? "12 보류, 13 승인"
+                    : options.ownerApproval === "prefixedHold" ? "보류 12, 승인 13"
+                      : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : "12 반영",
+          };
+      const recommendationMessage = options.ownerApproval === "delegatedFutureRec"
+        ? { ts: "1790000002.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
+        : options.ownerApproval === "delegatedEditedAfter"
+          ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |", edited: { user: "UDORIFIXTURE", ts: "1790000002.000100" } }
+          : options.ownerApproval === "delegatedTableNegated"
+            ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 미반영 |" }
+            : delegatedMode
+              ? { ts: "1790000000.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
+              : null;
+      writeFileSync(slackFixture, JSON.stringify({
+        ok: true,
+        channel: "CDECISIONFIX",
+        messages: recommendationMessage ? [approvalMessage, recommendationMessage] : [approvalMessage],
+      }), { mode: 0o600 });
+    }
+    const bypassedFixture = join(root, "bypass-fixture.json");
+    if (options.ownerApproval === "fixtureEnvBypass") {
+      writeFileSync(bypassedFixture, JSON.stringify({
+        ok: true,
+        channel: "CDECISIONFIX",
+        messages: [{ ts: "1790000001.000100", user: "UOWNERFIXTURE", text: "12 반영" }],
+      }), { mode: 0o600 });
+      writeFileSync(slackFixture, JSON.stringify({
+        ok: true,
+        channel: "CDECISIONFIX",
+        messages: [{ ts: "1790000001.000100", user: "UOWNERFIXTURE", text: "12 보류" }],
+      }), { mode: 0o600 });
+    }
+    writeFileSync(join(root, "bin", "flock"), `#!/bin/sh
+set -eu
+if [ -s "$CRM_TEST_ROOT/approval-record.jsonl" ]; then
+  printf '%s\\n' approval_verified_before_flock >> "$CRM_TEST_ROOT/approval-lock-events"
+else
+  printf '%s\\n' flock_without_approval >> "$CRM_TEST_ROOT/approval-lock-events"
+fi
+printf '%s\\n' flock >> "$CRM_TEST_ROOT/approval-lock-events"
+test -z "\${CRM_TEST_STOP_AT_LOCK:-}" || exit 1
+exec /usr/bin/flock "$@"
+`, { mode: 0o755 });
     const humanBefore = readText(humanEnv), ownerBefore = readText(newAuth), oldBefore = readText(oldAuth);
+    const recommendationTs = options.ownerApproval === "delegatedFutureRec"
+      ? "1790000002.000100"
+      : ["delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval)
+        ? "1790000000.000100"
+        : "";
     const env = { HOME: root, PATH: `${root}/bin:/usr/bin:/bin`, NODE_OPTIONS: `--import=${hooks}`,
-        CRM_TEST_ROOT: root, CRM_DEPLOY_APPROVAL: "approved", CRM_TARGET_SHA: target,
+        CRM_TEST_ROOT: root, CRM_TEST_TMPDIR: tmpdir(), CRM_TARGET_SHA: target,
+        CRM_OWNER_APPROVAL_CONFIG: approvalConfig,
+        ...(options.ownerApproval === "fixtureEnvBypass" ? { DEPLOY_SLACK_FIXTURE: bypassedFixture } : {}),
+        DEPLOY_APPROVAL_RECORD: approvalRecord,
+        CRM_DECISION_NUMBER: "12",
+        ...(recommendationTs ? { CRM_OWNER_RECOMMENDATION_TS: recommendationTs } : {}),
+        ...(options.ownerApproval === "missing"
+          ? { CRM_DEPLOY_APPROVAL: "approved" }
+          : { CRM_OWNER_APPROVAL_TS: "1790000001.000100" }),
+        ...(options.stopAtLock ? { CRM_TEST_STOP_AT_LOCK: "1" } : {}),
         CRM_NODE_BIN: node, CRM_PNPM_BIN: join(root, "bin/pnpm"),
         CRM_REPO_ROOT: join(root, "source"), CRM_STATE_ROOT: join(root, "state"), CRM_UNIT_ROOT: join(root, "units"),
         CRM_PROC_ROOT: join(root, "proc"), CRM_LEGACY_REVIEW_ROOT: join(root, "legacy-review"),
@@ -195,7 +320,6 @@ exec "$node" "$commands" systemctl "$@"
         if (file === "dump-held") { subscription.close(); resolve(); }
       });
     }) : null;
-    const script = resolve(repo, options.script ?? "deploy/crm-deploy-master.sh");
     const primary = launch("bash", [script], env);
     let contender, lockHeld;
     const lock = join(root, "units/.crm-deploy.lock");
@@ -205,7 +329,7 @@ exec "$node" "$commands" systemctl "$@"
       })]);
       lockHeld = (await launch("flock", ["--nonblock", lock, "true"], env).outcome).code === 1;
       try {
-        contender = await launch("bash", [resolve(repo, options.contenderScript ?? script)],
+        contender = await launch("bash", [contenderScript],
           { ...env, CRM_TEST_CONTENDER: "1", CRM_TARGET_SHA: options.contenderTarget ?? target }).outcome;
       } finally { writeFileSync(join(root, "dump-release"), "continue"); }
     }
@@ -230,7 +354,10 @@ exec "$node" "$commands" systemctl "$@"
     for (let remaining = fixture.dumpBytes; remaining > 0; remaining -= chunk.length) {
       expectedHash.update(chunk.subarray(0, Math.min(remaining, chunk.length)));
     }
+    const approvalLockLog = join(root, "approval-lock-events");
+    const approvalLockEvents = existsSync(approvalLockLog) ? readText(approvalLockLog).trim().split("\n") : [];
     await inspect({ ...outcome, root, release, dropins, units, originals, events,
+      approvalLockEvents, approvalRecorded: existsSync(approvalRecord), lockCreated: existsSync(lock),
       contender, retry, lockHeld, lockReleased, liveOwnedProcesses,
       oldAuth, newAuth, humanEnv, humanBefore, ownerBefore, oldBefore,
       childExits: readdirSync(root).filter(name => name.startsWith("exit-")).map(name => readJson(join(root, name))),
