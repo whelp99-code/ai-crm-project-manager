@@ -123,9 +123,14 @@ def is_affirmative(segment, verbs):
 
 def phrase_code(text, verbs):
     body = str(text or "")
+    n = re.escape(number)
+    left_pat = re.compile(rf"(?:^|[,;\n])([^0-9\n,;]*?)(?<![0-9]){n}(?![0-9])")
+    for m in left_pat.finditer(body):
+        if NEG_RE.search(m.group(1)):
+            return "OWNER_APPROVAL_HELD"
     num_tok = r"[0-9]+(?:번)?(?:만|은|는|도)?"
     group_pat = re.compile(
-        rf"(?<![0-9])({num_tok}(?:(?:[ \t]*[,·/&]+[ \t]*|[ \t]+){num_tok})*){sep}([^\n]*?)(?=(?:(?<![0-9])[0-9]+{sep})|\n|$)"
+        rf"(?<![0-9])({num_tok}(?:(?:[ \t]*[,·/&]+[ \t]*|[ \t]+){num_tok})*){sep}([^\n,;]*?)(?=(?:[,;\n]|(?<![0-9])[0-9]+{sep})|$)"
     )
     segments = [
         m.group(2)
@@ -133,11 +138,11 @@ def phrase_code(text, verbs):
         if number in re.findall(r"(?<![0-9])[0-9]+(?![0-9])", m.group(1))
     ]
     if not segments:
-        return "OWNER_APPROVAL_HELD" if NEG_RE.search(body) and re.search(rf"(?<![0-9]){re.escape(number)}(?![0-9])", body) else "OWNER_APPROVAL_PHRASE"
+        return "OWNER_APPROVAL_HELD" if NEG_RE.search(body) and re.search(rf"(?<![0-9]){n}(?![0-9])", body) else "OWNER_APPROVAL_PHRASE"
     if any(NEG_RE.search(seg) for seg in segments):
         return "OWNER_APPROVAL_HELD"
     for line in body.splitlines():
-        if re.search(rf"(?<![0-9]){re.escape(number)}(?![0-9])", line) and not re.search(rf"(?<![0-9])(?!{re.escape(number)}(?![0-9]))[0-9]+", line):
+        if re.search(rf"(?<![0-9]){n}(?![0-9])", line) and not re.search(rf"(?<![0-9])(?!{n}(?![0-9]))[0-9]+", line):
             if NEG_RE.search(line):
                 return "OWNER_APPROVAL_HELD"
     return "" if any(is_affirmative(seg, verbs) for seg in segments) else "OWNER_APPROVAL_PHRASE"

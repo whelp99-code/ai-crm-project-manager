@@ -23,7 +23,7 @@ function restored(result) {
 }
 
 describe("PR65 deployment runtime regressions", () => {
-  it.each(["missing", "denied", "wrongUser", "negated", "approvalRequest", "directGroupedHeld", "wrongNumberPrefix", "delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "fixtureEnvBypass", "missingToken"])(
+  it.each(["missing", "denied", "wrongUser", "negated", "approvalRequest", "directGroupedHeld", "prefixedHold", "wrongNumberPrefix", "delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "fixtureEnvBypass", "missingToken"])(
     "leaves the lock untouched when owner approval fails (%s)",
     async ownerApproval => {
       await withDeployment({ ownerApproval }, result => {
@@ -510,7 +510,7 @@ describe("PR65 deployment runtime regressions", () => {
       expect(result.stderr).toContain("CRM_ROLLBACK_OK");
       restored(result);
     });
-  });
+  }, 15_000);
 
   it("kills a TERM-ignoring process group before completing rollback", async () => {
     await withDeployment({ signal: "SIGHUP", signalAt: "restart", stubborn: true, deadlineMs: 15_000 }, result => {

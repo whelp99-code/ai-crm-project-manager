@@ -4,7 +4,8 @@ import { createServer } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, watch, writeFileSync, writeSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
@@ -67,9 +68,16 @@ export function saveState(root, state) {
   renameSync(temporary, join(root, "state.json"));
 }
 
+export function assertSandboxRoot(root) {
+  const base = process.env.CRM_TEST_TMPDIR || tmpdir();
+  if (!root || !isAbsolute(root) || root.includes("..") || !root.startsWith(join(base, "crm-deploy-test-"))) {
+    throw new Error("sandbox required");
+  }
+  return root;
+}
+
 async function main() {
-  const root = process.env.CRM_TEST_ROOT;
-  if (!root?.startsWith("/tmp/crm-deploy-test-")) throw new Error("sandbox required");
+  const root = assertSandboxRoot(process.env.CRM_TEST_ROOT);
   const fixture = JSON.parse(readFileSync(join(root, "fixture.json"), "utf8"));
   const [name, ...args] = process.argv.slice(2);
   const contender = process.env.CRM_TEST_CONTENDER === "1";

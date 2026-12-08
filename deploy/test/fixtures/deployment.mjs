@@ -111,10 +111,9 @@ export async function withDeployment(options, inspect) {
     writeFileSync(join(root, "bin/systemctl"), `#!/bin/bash
 node=${JSON.stringify(node)}
 commands=${JSON.stringify(commands)}
-case "$CRM_TEST_ROOT" in
-  /tmp/crm-deploy-test-*) ;;
-  *) exec "$node" "$commands" systemctl "$@" ;;
-esac
+if [[ "$CRM_TEST_ROOT" != ${JSON.stringify(root)} ]]; then
+  exec "$node" "$commands" systemctl "$@"
+fi
 if [[ $# -eq 5 && "$1" == --user && "$2" == show && "$4" == --property=MainPID && "$5" == --value && "$3" =~ ^core5-(api|web|review-ui)$ ]]; then
   state=$(<"$CRM_TEST_ROOT/state.json")
   pattern='"'"$3"'":\\{("pid":([0-9]+),"active":(true|false)|"active":(true|false),"pid":([0-9]+))'
@@ -175,14 +174,13 @@ exec "$node" "$commands" systemctl "$@"
 `, { mode: 0o755 });
     for (const name of ["git", "journalctl", "docker", "pnpm"]) {
       writeFileSync(join(root, "bin", name),
-        `#!/bin/sh\nCRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} ${name} "$@"\n`, { mode: 0o755 });
+        `#!/bin/sh\nCRM_TEST_ROOT=${JSON.stringify(root)} CRM_TEST_TMPDIR=${JSON.stringify(tmpdir())} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} ${name} "$@"\n`, { mode: 0o755 });
     }
     writeFileSync(join(root, "bin", "curl"), `#!/bin/bash
 if [[ $# -gt 0 && "\${!#}" == https://slack.com/api/* ]]; then
-  case "$CRM_TEST_ROOT" in
-    /tmp/crm-deploy-test-*) ;;
-    *) exit 1 ;;
-  esac
+  if [[ "$CRM_TEST_ROOT" != ${JSON.stringify(root)} ]]; then
+    exit 1
+  fi
   has_cfg=0
   for ((i = 1; i < $#; i++)); do
     j=$((i + 1))
@@ -200,7 +198,7 @@ if [[ $# -gt 0 && "\${!#}" == https://slack.com/api/* ]]; then
   cat "$CRM_TEST_ROOT/slack-fixture.json"
   exit 0
 fi
-CRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} curl "$@"
+CRM_TEST_ROOT=${JSON.stringify(root)} CRM_TEST_TMPDIR=${JSON.stringify(tmpdir())} exec ${JSON.stringify(node)} ${JSON.stringify(commands)} curl "$@"
 `, { mode: 0o755 });
     const scripts = join(root, "deploy");
     mkdirSync(scripts);
@@ -248,7 +246,8 @@ CRM_TEST_ROOT=${JSON.stringify(root)} exec ${JSON.stringify(node)} ${JSON.string
                 : options.ownerApproval === "approvalRequest" ? "12 승인 요청"
                 : options.ownerApproval === "directGrouped" ? "12, 13 승인"
                   : options.ownerApproval === "directGroupedHeld" ? "12 보류, 13 승인"
-                    : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : "12 반영",
+                    : options.ownerApproval === "prefixedHold" ? "보류 12, 승인 13"
+                      : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : "12 반영",
           };
       const recommendationMessage = options.ownerApproval === "delegatedFutureRec"
         ? { ts: "1790000002.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
@@ -296,7 +295,7 @@ exec /usr/bin/flock "$@"
         ? "1790000000.000100"
         : "";
     const env = { HOME: root, PATH: `${root}/bin:/usr/bin:/bin`, NODE_OPTIONS: `--import=${hooks}`,
-        CRM_TEST_ROOT: root, CRM_TARGET_SHA: target,
+        CRM_TEST_ROOT: root, CRM_TEST_TMPDIR: tmpdir(), CRM_TARGET_SHA: target,
         CRM_OWNER_APPROVAL_CONFIG: approvalConfig,
         ...(options.ownerApproval === "fixtureEnvBypass" ? { DEPLOY_SLACK_FIXTURE: bypassedFixture } : {}),
         DEPLOY_APPROVAL_RECORD: approvalRecord,
