@@ -86,9 +86,7 @@ export class UnifiedInboxService {
   }
   reviewMailCandidate(input: { id: string; workspaceId: string; candidateId: string; outcome: Exclude<MailCandidateReviewOutcome, "UNDONE">; accountId?: string | null; companyName?: string | null; reason?: string | null }, actor: V2Actor, reviewedAt: string): MailCandidateReview {
     assertStepUp(actor); assertWorkspace(actor.workspaceId, input.workspaceId);
-    const candidate = this.mailCandidates.get(required(input.candidateId, "candidateId"));
-    if (!candidate) throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_NOT_FOUND", "mail candidate not found");
-    assertWorkspace(input.workspaceId, candidate.workspaceId);
+    const candidate = this.getMailCandidate(input.workspaceId, input.candidateId);
     const history = [...this.mailCandidateReviews.values()].filter(item => item.candidateId === candidate.id).sort((left, right) => left.version - right.version);
     if (history.at(-1)?.outcome !== undefined && history.at(-1)?.outcome !== "UNDONE") throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_ALREADY_REVIEWED", "mail candidate already has an active review");
     if (input.outcome === "LINKED" && !input.accountId) throw new CustomerWorkOsV2Error("INVALID_INPUT", "linked review requires accountId");
@@ -99,20 +97,22 @@ export class UnifiedInboxService {
   }
   undoMailCandidateReview(input: { id: string; workspaceId: string; candidateId: string; reviewId: string }, actor: V2Actor, reviewedAt: string): MailCandidateReview {
     assertStepUp(actor); assertWorkspace(actor.workspaceId, input.workspaceId);
-    const candidate = this.mailCandidates.get(required(input.candidateId, "candidateId"));
-    if (!candidate) throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_NOT_FOUND", "mail candidate not found");
-    assertWorkspace(input.workspaceId, candidate.workspaceId);
+    const candidate = this.getMailCandidate(input.workspaceId, input.candidateId);
     const history = [...this.mailCandidateReviews.values()].filter(item => item.candidateId === candidate.id).sort((left, right) => left.version - right.version);
     const active = history.at(-1);
     if (!active || active.id !== input.reviewId || active.outcome === "UNDONE") throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_REVIEW_NOT_ACTIVE", "only the latest active review can be undone");
     const item: MailCandidateReview = { id: required(input.id, "review.id"), workspaceId: input.workspaceId, candidateId: candidate.id, outcome: "UNDONE", accountId: null, companyName: null, reason: null, reviewedByPrincipalId: actor.principalId, reviewedAt: required(reviewedAt, "reviewedAt"), undoOf: active.id, version: active.version + 1 };
     this.mailCandidateReviews.set(item.id, item); return copy(item);
   }
-  mailCandidateReviewHistory(workspaceId: string, candidateId: string): MailCandidateReview[] {
+  getMailCandidate(workspaceId: string, candidateId: string): MailCandidate {
     const candidate = this.mailCandidates.get(required(candidateId, "candidateId"));
     if (!candidate) throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_NOT_FOUND", "mail candidate not found");
     assertWorkspace(workspaceId, candidate.workspaceId);
-    return [...this.mailCandidateReviews.values()].filter(item => item.candidateId === candidateId).sort((left, right) => left.version - right.version).map(copy);
+    return copy(candidate);
+  }
+  mailCandidateReviewHistory(workspaceId: string, candidateId: string): MailCandidateReview[] {
+    const candidate = this.getMailCandidate(workspaceId, candidateId);
+    return [...this.mailCandidateReviews.values()].filter(item => item.candidateId === candidate.id).sort((left, right) => left.version - right.version).map(copy);
   }
   pendingMailOutbox(workspaceId: string): MailOutboxEvent[] {
     assertWorkspace(workspaceId, workspaceId);

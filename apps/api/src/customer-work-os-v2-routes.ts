@@ -452,7 +452,6 @@ export function registerCustomerWorkOsV2Routes(
         const reviews = envelope.state.inbox.mailCandidateReviews ?? [];
         const workLinks = envelope.state.inbox.mailWorkLinks ?? [];
         const quoteDrafts = envelope.state.quoteDrafts ?? [];
-        const renewalDrafts = envelope.state.renewals?.drafts ?? [];
         const cards = (envelope.state.inbox.mailCandidates ?? [])
           .filter(candidate => candidate.workspaceId === authenticatedActor.workspaceId)
           .map(candidate => {
@@ -462,17 +461,15 @@ export function registerCustomerWorkOsV2Routes(
               .at(-1) ?? null;
             const workLink = workLinks.find(link =>
               link.workspaceId === authenticatedActor.workspaceId
-              && (link.sourceEventId === candidate.providerEventId || link.sourceLocator === candidate.sourceLocator),
+              && link.linkStatus === "ACTIVE"
+              && link.provider === candidate.provider
+              && link.mailbox === candidate.mailbox
+              && link.sourceLocator === candidate.sourceLocator,
             ) ?? null;
             const engagementId = workLink?.workItemId ?? null;
             const linkedQuoteDraftIds = engagementId
               ? quoteDrafts.filter(draft => draft.quote.engagementId === engagementId).map(draft => draft.identity)
               : [];
-            const linkedRenewalDraftIds = renewalDrafts
-              .filter(draft => draft.workspaceId === authenticatedActor.workspaceId)
-              .map(draft => draft.id);
-            const hasNotApprovedDraft = linkedQuoteDraftIds.length > 0
-              || renewalDrafts.some(draft => draft.receipts.some(r => r.approvalStatus === "NOT_APPROVED"));
             return {
               candidateId: candidate.id,
               candidateStatus: candidate.status,
@@ -484,8 +481,8 @@ export function registerCustomerWorkOsV2Routes(
               engagementId,
               workLinkId: workLink?.id ?? null,
               quoteDraftIds: linkedQuoteDraftIds,
-              renewalDraftIds: linkedRenewalDraftIds,
-              approvalStatus: hasNotApprovedDraft ? "NOT_APPROVED" : "PENDING_REVIEW",
+              renewalDraftIds: [],
+              approvalStatus: linkedQuoteDraftIds.length > 0 ? "NOT_APPROVED" : "PENDING_REVIEW",
             };
           });
         return reply.status(200).send({
@@ -635,68 +632,15 @@ export function registerCustomerWorkOsV2Routes(
         }
         command = "mail.candidate.review";
         payload = { id: `mail-review-${v2Hash({ workspaceId: authenticatedActor.workspaceId, candidateId: input.candidateId, key }).slice(0, 32)}`, candidateId: input.candidateId, outcome,
-          ...(accountId ? { accountId } : {}), ...(companyName ? { companyName } : {}), ...(reason ? { reason } : {}) };
+          ...(accountId ? { accountId } : {}), ...(companyName ? { companyName } : {}), ...(reason ? { reason } : {}),
+          ...(input.action === "LINK" && input.engagementId ? { engagementId: input.engagementId } : {}) };
       }
       const result = await runtime.command({ workspaceId: authenticatedActor.workspaceId, actor: authenticatedActor,
         expectedVersion: input.expectedVersion, idempotencyKey: key, command, payload });
-      let finalVersion = result.envelope.version;
-      let workLink: unknown;
-      if (input.action === "LINK" && input.engagementId) {
-        const candidate = (result.envelope.state.inbox.mailCandidates ?? []).find(
-          item => item.id === input.candidateId && item.workspaceId === authenticatedActor.workspaceId,
-        );
-        if (candidate) {
-          const existingLink = (result.envelope.state.inbox.mailWorkLinks ?? []).find(
-            item => item.workspaceId === authenticatedActor.workspaceId
-              && item.sourceEventId === candidate.providerEventId
-              && item.workItemId === input.engagementId,
-          );
-          if (existingLink) {
-            workLink = existingLink;
-          } else {
-            const receiptId = `mail-receipt:${candidate.providerEventId}`;
-            const recvRes = await runtime.command({
-              workspaceId: authenticatedActor.workspaceId,
-              actor: authenticatedActor,
-              expectedVersion: finalVersion,
-              idempotencyKey: `review-inbox:${candidate.id}:${candidate.providerEventId}`,
-              command: "mail.inbox.receive",
-              payload: {
-                id: receiptId,
-                provider: candidate.provider,
-                mailbox: candidate.mailbox,
-                sourceLocator: candidate.sourceLocator,
-                providerEventId: candidate.providerEventId,
-                receivedAt: candidate.receivedAt ?? candidate.createdAt,
-              },
-            });
-            finalVersion = recvRes.envelope.version;
-            const linkHash = v2Hash({ workspaceId: authenticatedActor.workspaceId, sourceEventId: candidate.providerEventId, workItemId: input.engagementId });
-            const mapRes = await runtime.command({
-              workspaceId: authenticatedActor.workspaceId,
-              actor: authenticatedActor,
-              expectedVersion: finalVersion,
-              idempotencyKey: `review-worklink:${candidate.id}:${input.engagementId}`,
-              command: "mail.mapWork",
-              payload: {
-                id: `mail-link:${candidate.providerEventId}:${input.engagementId}:${linkHash}`,
-                provider: candidate.provider,
-                mailbox: candidate.mailbox,
-                sourceLocator: candidate.sourceLocator,
-                sourceEventId: candidate.providerEventId,
-                workItemId: input.engagementId,
-              },
-            });
-            finalVersion = mapRes.envelope.version;
-            workLink = mapRes.result;
-          }
-        }
-      }
-      return reply.status(200).send({
-        review: result.result,
-        runtimeVersion: finalVersion,
-        ...(workLink ? { workLink } : {}),
-      });
+      const reviewResult = input.action === "LINK" && input.engagementId
+        ? result.result as { review: unknown; workLink: unknown }
+        : { review: result.result };
+      return reply.status(200).send({ ...reviewResult, runtimeVersion: result.envelope.version });
     } catch (error) { return sendKnownError(reply, error); }
   });
 
@@ -869,12 +813,13 @@ export function registerCustomerWorkOsV2Routes(
           "command and non-negative expectedVersion are required",
         );
       }
-      if (typeof command === "string" && (command.startsWith("mail.candidate.review") || command === "w05.contractDraft")) {
+      const commandName = command.trim();
+      if (commandName.startsWith("mail.candidate.review") || commandName === "w05.contractDraft") {
         throw new CustomerWorkOsV2Error("TRUSTED_REVIEW_ROUTE_REQUIRED", "candidate reviews must use the trusted review route");
       }
       const idempotencyKey = header(request, "idempotency-key");
       let commandPayload = payload;
-      if (command.trim() === "business.reconcileNormalized") {
+      if (commandName === "business.reconcileNormalized") {
         await runtime.readAuthorized(authenticatedActor);
         assertStepUp(authenticatedActor);
         const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
@@ -905,7 +850,7 @@ export function registerCustomerWorkOsV2Routes(
         actor: authenticatedActor,
         expectedVersion,
         idempotencyKey,
-        command: command.trim(),
+        command: commandName,
         payload: commandPayload,
       });
       reply.header("Idempotency-Key", idempotencyKey);

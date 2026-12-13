@@ -15,6 +15,7 @@ import {
   type SourceLinkedBomLine,
   type W01QuoteDraftInput,
 } from "@ai-crm/domain";
+import { v2Hash } from "./customer-work-os-v2-runtime-core.js";
 import { contractDraftCommandSchema } from "./customer-work-os-v2-document-schemas.js";
 
 function record(value: unknown): Record<string, unknown> {
@@ -374,12 +375,37 @@ export function executeV2Command(
       if (outcome !== "LINKED" && outcome !== "NEW_ACCOUNT_CANDIDATE" && outcome !== "DISCARDED") {
         throw new CustomerWorkOsV2Error("INVALID_INPUT", "review outcome is invalid");
       }
-      return platform.inbox.reviewMailCandidate({
+      const engagementId = input.engagementId === undefined ? undefined : str(input, "engagementId");
+      if (engagementId && outcome !== "LINKED") {
+        throw new CustomerWorkOsV2Error("INVALID_INPUT", "engagementId requires a linked review");
+      }
+      const review = platform.inbox.reviewMailCandidate({
         id: str(input, "id"), workspaceId: actor.workspaceId, candidateId: str(input, "candidateId"), outcome,
         ...(typeof input.accountId === "string" ? { accountId: input.accountId } : {}),
         ...(typeof input.companyName === "string" ? { companyName: input.companyName } : {}),
         ...(typeof input.reason === "string" ? { reason: input.reason } : {}),
       }, actor, now);
+      if (!engagementId) return review;
+
+      const candidate = platform.inbox.getMailCandidate(review.workspaceId, review.candidateId);
+      const source = {
+        workspaceId: candidate.workspaceId,
+        provider: candidate.provider,
+        mailbox: candidate.mailbox,
+        sourceLocator: candidate.sourceLocator,
+      };
+      const receiptIdentity = { ...source, providerEventId: candidate.providerEventId };
+      platform.inbox.receiveMail({
+        ...receiptIdentity,
+        id: `mail-receipt:${v2Hash(receiptIdentity)}`,
+        receivedAt: candidate.receivedAt ?? candidate.createdAt,
+      }, now);
+      const linkIdentity = { ...source, sourceEventId: candidate.providerEventId, workItemId: engagementId };
+      const workLink = platform.inbox.mapWork({
+        ...linkIdentity,
+        id: `mail-link:${v2Hash(linkIdentity)}`,
+      }, actor, now);
+      return { review, workLink };
     }
     case "mail.candidate.review.undo":
       assertStepUpHuman(actor);

@@ -94,6 +94,98 @@ async function setup() {
 }
 
 describe("Core5 acceptance fixes (G-01, G-02, G-05)", () => {
+  it("replays the complete LINK and leaves no writes when mapping fails", async () => {
+    const f = await setup();
+    try {
+      const owner: V2Actor = { workspaceId, principalId: ownerId, kind: "human", stepUpVerified: true };
+      const writer: V2Actor = { workspaceId, principalId: writerId, kind: "service", stepUpVerified: false };
+      const firstSource = { provider: "OUTLOOK", mailbox: "first@example.com", sourceLocator: "shared-locator" };
+      const secondSource = { ...firstSource, mailbox: "second@example.com" };
+      const providerEventId = "shared-event";
+      const engagementId = "eng-blro-synth-s1";
+      const execute = async (actor: V2Actor, command: string, id: string, payload: object) =>
+        f.runtime.command({
+          workspaceId, actor, command, idempotencyKey: `${command}:${id}`,
+          expectedVersion: (await f.runtime.read(workspaceId)).version,
+          payload: { ...payload, id },
+        });
+      for (const [id, source] of [["first", firstSource], ["second", secondSource]] as const) {
+        await execute(writer, "mail.candidate.create", id, {
+          ...source, providerEventId, subject: "Test", bodyDigest: "a".repeat(64),
+        });
+      }
+
+      const review = (candidateId: string, key: string, includeEngagement: boolean, expectedVersion: number) =>
+        f.humanApp.inject({
+          method: "POST", url: "/api/cwos/v2/mail-candidate-review",
+          headers: { ...f.ownerHeaders, "idempotency-key": key },
+          payload: {
+            expectedVersion, candidateId, action: "LINK", accountId: "acct-hanbit-synth-001",
+            ...(includeEngagement ? { engagementId } : {}),
+          },
+        });
+
+      const before = await f.runtime.read(workspaceId);
+      const generic = await f.humanApp.inject({
+        method: "POST", url: "/api/cwos/v2/commands",
+        headers: { ...f.ownerHeaders, "idempotency-key": "generic-link" },
+        payload: {
+          expectedVersion: before.version, command: " mail.candidate.review",
+          payload: {
+            id: "generic-review", candidateId: "first", outcome: "LINKED",
+            accountId: "acct-hanbit-synth-001", engagementId,
+          },
+        },
+      });
+      expect(generic.json()).toMatchObject({ error: "TRUSTED_REVIEW_ROUTE_REQUIRED" });
+      expect(await f.runtime.read(workspaceId)).toEqual(before);
+
+      const linked = await review("first", "first-link", true, before.version);
+      expect(linked.statusCode).toBe(200);
+      expect((await review("first", "first-link", true, before.version)).json()).toEqual(linked.json());
+      const firstWorkLink = linked.json().workLink;
+
+      await execute(owner, "mail.mapWork", "wrong-link", {
+        ...secondSource, sourceEventId: providerEventId, workItemId: "wrong-work",
+      });
+      const beforeFailure = await f.runtime.read(workspaceId);
+      const failed = await review("second", "second-link", true, beforeFailure.version);
+      expect(failed.statusCode).toBeGreaterThanOrEqual(400);
+      expect(await f.runtime.read(workspaceId)).toEqual(beforeFailure);
+
+      const plainReview = await review("second", "plain", false, beforeFailure.version);
+      expect(plainReview.statusCode).toBe(200);
+      const changed = await review("second", "plain", true, beforeFailure.version);
+      expect(changed.statusCode).toBe(409);
+      expect(changed.json()).toMatchObject({ error: "IDEMPOTENCY_CONFLICT" });
+
+      await execute(owner, "mail.candidate.review.undo", "undo", {
+        candidateId: "second", reviewId: plainReview.json().review.id,
+      });
+      await execute(owner, "mail.mapWork", "corrected-link", {
+        ...secondSource, sourceEventId: providerEventId, workItemId: engagementId, correctionReason: "Verified engagement",
+      });
+      const secondLinked = await review("second", "second-link", true, (await f.runtime.read(workspaceId)).version);
+      expect(secondLinked.statusCode).toBe(200);
+      expect(secondLinked.json().workLink.id).toBe("corrected-link");
+      const { state } = await f.runtime.read(workspaceId);
+      expect(state.inbox.mailInboxReceipts.map(receipt => receipt.mailbox).sort())
+        .toEqual(["first@example.com", "second@example.com"]);
+      expect(state.inbox.mailOutbox.filter(event => event.kind === "INBOX_RECEIVED")).toHaveLength(2);
+
+      const cards = await f.readerApp.inject({
+        method: "GET", url: "/api/cwos/v2/mail-candidates/review-cards", headers: f.readerHeaders,
+      });
+      expect(cards.statusCode).toBe(200);
+      expect(cards.json().cards).toEqual(expect.arrayContaining([
+        expect.objectContaining({ candidateId: "first", workLinkId: firstWorkLink.id }),
+        expect.objectContaining({ candidateId: "second", workLinkId: "corrected-link" }),
+      ]));
+    } finally {
+      await Promise.all([f.humanApp.close(), f.writerApp.close(), f.readerApp.close()]);
+    }
+  });
+
   it("links candidate to work item in review LINK, exposes read-only review-cards, records unit/deadlines/conflict hold, and rejects wrong candidate template sha", async () => {
     const f = await setup();
     try {
@@ -128,6 +220,7 @@ describe("Core5 acceptance fixes (G-01, G-02, G-05)", () => {
         payload: { expectedVersion: v1, candidateId: candId, action: "LINK", accountId: "acct-hanbit-synth-001", engagementId: "eng-blro-synth-s1" },
       });
       expect(linkRes.statusCode).toBe(200);
+      expect(linkRes.json().runtimeVersion).toBe(v1 + 1);
       expect(linkRes.json().review.outcome).toBe("LINKED");
       expect(linkRes.json().workLink.workItemId).toBe("eng-blro-synth-s1");
 
@@ -181,8 +274,6 @@ describe("Core5 acceptance fixes (G-01, G-02, G-05)", () => {
       expect(r1.json().result.deadlines.licenseExpiry).toBe("2027-02-15");
       expect(r1.json().result.conflictStatus).toBeUndefined();
 
-      const c2 = "판교 R&D센터 계약 만료일 2027-06-30";
-      const h2 = createHash("sha256").update(c2, "utf8").digest("hex");
       const curAfterR1 = await f.runtime.read(workspaceId);
       const r2 = await f.humanApp.inject({
         method: "POST",
@@ -192,8 +283,8 @@ describe("Core5 acceptance fixes (G-01, G-02, G-05)", () => {
           expectedVersion: curAfterR1.version, command: "w05.renewalRevision",
           payload: {
             renewalId: "ren-s1", revisionId: "rev-2", revisionLabel: "v2", observedAt: "2026-12-13T09:05:00Z",
-            expiresOn: "2027-06-30", noticePeriodDays: 30, unknownTerms: [], content: c2,
-            citations: [{ clauseId: "c2", startByte: 0, endByte: Buffer.byteLength(c2, "utf8"), text: c2, sourceHash: h2 }],
+            expiresOn: "2027-06-30", noticePeriodDays: 30, unknownTerms: [], content: c1,
+            citations: [{ clauseId: "c2", startByte: 0, endByte: Buffer.byteLength(c1, "utf8"), text: c1, sourceHash: h1 }],
             siteCode: "SITE-B-PANGYO",
           },
         },
@@ -215,7 +306,7 @@ describe("Core5 acceptance fixes (G-01, G-02, G-05)", () => {
         approvalStatus: "NOT_APPROVED",
       });
       expect(card.quoteDraftIds).toHaveLength(1);
-      expect(card.renewalDraftIds).toContain("ren-s1");
+      expect(card.renewalDraftIds).toEqual([]);
       expect(card).not.toHaveProperty("mailbox");
       expect(card).not.toHaveProperty("bodyDigest");
       expect(card).not.toHaveProperty("subject");

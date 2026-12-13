@@ -299,7 +299,7 @@ export class W05RenewalRevisionService {
     }
     const latestPrior = prior?.revisions.at(-1);
     const conflictReasons: string[] = [];
-    if (latestPrior && latestPrior.sourceHash !== sourceHash) {
+    if (latestPrior) {
       if (latestPrior.expiresOn !== null && expiresOn !== null && latestPrior.expiresOn !== expiresOn) {
         conflictReasons.push("EXPIRY_DATE_CONFLICT");
       }
