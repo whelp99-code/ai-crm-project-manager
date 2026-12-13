@@ -13,6 +13,13 @@ export const contractTermsSchema = z.object({
   conditions: z.array(z.string().trim().min(1).max(5000)).max(100).nullable(),
 }).strict();
 
+const renewalDeadlinesSchema = z.object({
+  contractExpiry: z.string().date().nullable().optional(),
+  licenseExpiry: z.string().date().nullable().optional(),
+  supplierQuoteValidity: z.string().date().nullable().optional(),
+  bidDeadline: z.string().date().nullable().optional(),
+}).strict();
+
 export const contractDraftCommandSchema = z.object({
   renewalId: z.string().trim().min(1),
   revisionId: z.string().trim().min(1),
@@ -25,6 +32,8 @@ export const contractDraftCommandSchema = z.object({
     terms: contractTermsSchema,
   }).strict(),
   terms: contractTermsSchema,
+  siteCode: z.string().trim().min(1).max(120).optional(),
+  deadlines: renewalDeadlinesSchema.optional(),
 }).strict();
 
 export const renewalDraftRequestSchema = z.object({
@@ -39,4 +48,6 @@ export const renewalDraftRequestSchema = z.object({
       reference: z.string().trim().min(1).max(2000), terms: contractTermsSchema }).strict(),
   ]),
   terms: contractTermsSchema,
+  siteCode: z.string().trim().min(1).max(120).optional(),
+  deadlines: renewalDeadlinesSchema.optional(),
 }).strict();

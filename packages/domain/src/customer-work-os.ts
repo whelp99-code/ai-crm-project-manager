@@ -188,6 +188,7 @@ export interface BomLine {
   productId: string;
   description: string;
   quantity: number;
+  unit?: string;
   unitCostKrw: MoneyKrw;
   unitPriceKrw: MoneyKrw;
   vendorAccountId?: string;

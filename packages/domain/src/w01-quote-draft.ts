@@ -36,11 +36,19 @@ export interface W01QuoteDraft {
     sheetNames: string[];
     bytes?: number;
     mountedItemId?: string;
+    expectedCandidateSha256?: string;
+    candidateHashMatched?: boolean;
     sameHistoricalDocument: false;
     approvalVerified: false;
   };
   vat: W01VatEvidence;
   po: W01PurchaseOrderIdentity;
+  purchaseOrderDraft?: {
+    customerPoId: string;
+    supplierPoId: string;
+    status: "DRAFT";
+    approvalStatus: "NOT_APPROVED";
+  };
 }
 
 export interface W01QuoteDraftInput {
@@ -57,6 +65,7 @@ export interface W01QuoteDraftInput {
     sheetNames: string[];
     bytes?: number;
     mountedItemId?: string;
+    expectedCandidateSha256?: string;
     sameHistoricalDocument: false;
     approvalVerified: false;
   };
@@ -117,6 +126,7 @@ function buildDraft(input: W01QuoteDraftInput): W01QuoteDraft {
       productId: required(line.productId, "line.productId"),
       description: line.description,
       quantity: line.quantity,
+      ...(line.unit !== undefined ? { unit: required(line.unit, "line.unit") } : {}),
       unitCostKrw: line.unitCostKrw,
       unitPriceKrw: line.unitPriceKrw,
     };
@@ -146,6 +156,16 @@ function buildDraft(input: W01QuoteDraftInput): W01QuoteDraft {
       throw new CustomerWorkOsError("TEMPLATE_UNVERIFIED", "mounted file measurement is not historical identity or approval");
     }
     const mountedItemId = input.templateObservation.mountedItemId;
+    const expectedCandidateSha256 = input.templateObservation.expectedCandidateSha256;
+    if (expectedCandidateSha256 !== undefined) {
+      const normalizedExpected = required(expectedCandidateSha256, "templateObservation.expectedCandidateSha256");
+      if (!/^[0-9a-f]{64}$/.test(normalizedExpected)) {
+        throw new CustomerWorkOsError("INVALID_INPUT", "expectedCandidateSha256 must be 64 hex characters");
+      }
+      if (sha256 !== normalizedExpected) {
+        throw new CustomerWorkOsError("CITATION_HASH_MISMATCH", "observed template sha256 does not match designated candidate");
+      }
+    }
     templateObservation = {
       filename,
       sha256,
@@ -154,6 +174,7 @@ function buildDraft(input: W01QuoteDraftInput): W01QuoteDraft {
       approvalVerified: false,
       ...(input.templateObservation.bytes === undefined ? {} : { bytes: input.templateObservation.bytes }),
       ...(mountedItemId === undefined ? {} : { mountedItemId: required(mountedItemId, "templateObservation.mountedItemId") }),
+      ...(expectedCandidateSha256 === undefined ? {} : { expectedCandidateSha256, candidateHashMatched: true }),
     };
   }
   const identity = customerWorkOsPayloadHash({
@@ -195,6 +216,12 @@ function buildDraft(input: W01QuoteDraftInput): W01QuoteDraft {
     ...(templateObservation ? { templateObservation } : {}),
     vat,
     po,
+    purchaseOrderDraft: {
+      customerPoId,
+      supplierPoId,
+      status: "DRAFT",
+      approvalStatus: "NOT_APPROVED",
+    },
   };
 }
 
@@ -209,6 +236,7 @@ export function readMountedTemplateMeasurement(input: {
   sheetNames: string[];
   mountedItemId: string;
   historicalCandidateId: string;
+  expectedCandidateSha256?: string;
 }): NonNullable<W01QuoteDraftInput["templateObservation"]> {
   const mountedItemId = required(input.mountedItemId, "mountedItemId");
   const historicalCandidateId = required(input.historicalCandidateId, "historicalCandidateId");
@@ -218,12 +246,20 @@ export function readMountedTemplateMeasurement(input: {
   if (!Number.isInteger(input.bytes) || input.bytes < 1) throw new CustomerWorkOsError("INVALID_INPUT", "template bytes must be a positive integer");
   const sha256 = required(input.sha256, "sha256");
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new CustomerWorkOsError("INVALID_INPUT", "template sha256 must be 64 hex characters");
+  if (input.expectedCandidateSha256 !== undefined) {
+    const expected = required(input.expectedCandidateSha256, "expectedCandidateSha256");
+    if (!/^[0-9a-f]{64}$/.test(expected)) throw new CustomerWorkOsError("INVALID_INPUT", "expectedCandidateSha256 must be 64 hex characters");
+    if (sha256 !== expected) {
+      throw new CustomerWorkOsError("CITATION_HASH_MISMATCH", "observed template sha256 does not match designated candidate");
+    }
+  }
   return {
     filename: required(input.filename, "filename"),
     sha256,
     sheetNames: input.sheetNames.map((name) => required(name, "sheetName")),
     bytes: input.bytes,
     mountedItemId,
+    ...(input.expectedCandidateSha256 === undefined ? {} : { expectedCandidateSha256: input.expectedCandidateSha256 }),
     sameHistoricalDocument: false,
     approvalVerified: false,
   };

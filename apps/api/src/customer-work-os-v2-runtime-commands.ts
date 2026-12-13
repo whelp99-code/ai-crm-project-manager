@@ -72,12 +72,34 @@ function w01QuoteDraftInput(payload: Record<string, unknown>, workspaceId: strin
       productId: str(line, "productId"),
       description: str(line, "description"),
       quantity: num(line, "quantity"),
+      ...(line.unit !== undefined ? { unit: str(line, "unit") } : {}),
       unitCostKrw: str(line, "unitCostKrw"),
       unitPriceKrw: str(line, "unitPriceKrw"),
     };
     if (line.vendorAccountId !== undefined) parsed.vendorAccountId = str(line, "vendorAccountId");
     return parsed;
   });
+  let parsedObservation: ReturnType<typeof readMountedTemplateMeasurement> | undefined;
+  if (observation !== undefined) {
+    try {
+      parsedObservation = readMountedTemplateMeasurement({
+        filename: str(observation, "filename"),
+        bytes: num(observation, "bytes"),
+        sha256: str(observation, "sha256"),
+        sheetNames: strings(observation, "sheetNames"),
+        mountedItemId: str(observation, "mountedItemId"),
+        historicalCandidateId: str(observation, "historicalCandidateId"),
+        ...(observation.expectedCandidateSha256 !== undefined
+          ? { expectedCandidateSha256: str(observation, "expectedCandidateSha256") }
+          : {}),
+      });
+    } catch (error) {
+      if (error instanceof Error && "code" in error && typeof (error as { code?: unknown }).code === "string") {
+        throw new CustomerWorkOsV2Error((error as { code: string }).code, error.message);
+      }
+      throw error;
+    }
+  }
   return {
     engagement: {
       id: str(engagement, "id"),
@@ -90,14 +112,7 @@ function w01QuoteDraftInput(payload: Record<string, unknown>, workspaceId: strin
     lines,
     options: strings(payload, "options"),
     templateRef: str(payload, "templateRef"),
-    ...(observation === undefined ? {} : { templateObservation: readMountedTemplateMeasurement({
-      filename: str(observation, "filename"),
-      bytes: num(observation, "bytes"),
-      sha256: str(observation, "sha256"),
-      sheetNames: strings(observation, "sheetNames"),
-      mountedItemId: str(observation, "mountedItemId"),
-      historicalCandidateId: str(observation, "historicalCandidateId"),
-    }) }),
+    ...(parsedObservation === undefined ? {} : { templateObservation: parsedObservation }),
     vat: {
       netAmountKrw: str(vat, "netAmountKrw"),
       vatAmountKrw: str(vat, "vatAmountKrw"),
@@ -124,6 +139,7 @@ function w05RenewalRevisionInput(payload: Record<string, unknown>, workspaceId: 
       sourceHash: str(citation, "sourceHash"),
     };
   });
+  const rawDeadlines = payload.deadlines === undefined ? undefined : record(payload.deadlines);
   return {
     renewalId: str(payload, "renewalId"),
     workspaceId,
@@ -135,6 +151,15 @@ function w05RenewalRevisionInput(payload: Record<string, unknown>, workspaceId: 
     unknownTerms: strings(payload, "unknownTerms"),
     content: str(payload, "content"),
     citations,
+    ...(payload.siteCode !== undefined ? { siteCode: str(payload, "siteCode") } : {}),
+    ...(rawDeadlines !== undefined ? {
+      deadlines: {
+        ...(rawDeadlines.contractExpiry !== undefined ? { contractExpiry: rawDeadlines.contractExpiry === null ? null : str(rawDeadlines, "contractExpiry") } : {}),
+        ...(rawDeadlines.licenseExpiry !== undefined ? { licenseExpiry: rawDeadlines.licenseExpiry === null ? null : str(rawDeadlines, "licenseExpiry") } : {}),
+        ...(rawDeadlines.supplierQuoteValidity !== undefined ? { supplierQuoteValidity: rawDeadlines.supplierQuoteValidity === null ? null : str(rawDeadlines, "supplierQuoteValidity") } : {}),
+        ...(rawDeadlines.bidDeadline !== undefined ? { bidDeadline: rawDeadlines.bidDeadline === null ? null : str(rawDeadlines, "bidDeadline") } : {}),
+      },
+    } : {}),
   };
 }
 
@@ -441,6 +466,9 @@ export function executeV2Command(
         approvalStatus: receipt.approvalStatus,
         requestHash: receipt.requestHash,
         createdAt: receipt.createdAt,
+        ...(revision.siteCode ? { siteCode: revision.siteCode } : {}),
+        ...(revision.deadlines ? { deadlines: revision.deadlines } : {}),
+        ...(revision.conflictStatus ? { conflictStatus: revision.conflictStatus, conflictReasons: revision.conflictReasons } : {}),
       };
     }
     case "connectors.register":
