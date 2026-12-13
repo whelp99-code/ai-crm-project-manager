@@ -1,3 +1,4 @@
+import { registerHealthRoute } from "./health-route.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import {
@@ -1775,7 +1776,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     return reply.status(500).send({ error: "INTERNAL_ERROR", message: "Unexpected server error" });
   });
 
-  app.get("/health", async () => ({ status: "ok" }));
+  registerHealthRoute(app);
 
   /**
    * Readiness probe (T-018).

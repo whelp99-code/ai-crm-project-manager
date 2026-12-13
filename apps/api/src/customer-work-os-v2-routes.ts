@@ -63,7 +63,13 @@ const mailCandidateRequestSchema = z.object({
 }).strict();
 
 const reviewRequestSchema = z.discriminatedUnion("action", [
-  z.object({ expectedVersion: z.number().int().nonnegative(), candidateId: z.string().trim().min(1), action: z.literal("LINK"), accountId: z.string().trim().min(1) }).strict(),
+  z.object({
+    expectedVersion: z.number().int().nonnegative(),
+    candidateId: z.string().trim().min(1),
+    action: z.literal("LINK"),
+    accountId: z.string().trim().min(1),
+    engagementId: z.string().trim().min(1).optional(),
+  }).strict(),
   z.object({ expectedVersion: z.number().int().nonnegative(), candidateId: z.string().trim().min(1), action: z.literal("NEW_ACCOUNT"), companyName: z.string().trim().min(1).max(300) }).strict(),
   z.object({ expectedVersion: z.number().int().nonnegative(), candidateId: z.string().trim().min(1), action: z.literal("DISCARD"), reason: z.enum(["NOT_RELEVANT", "DUPLICATE", "SPAM", "OTHER"]) }).strict(),
   z.object({ expectedVersion: z.number().int().nonnegative(), candidateId: z.string().trim().min(1), action: z.literal("UNDO"), reviewId: z.string().trim().min(1) }).strict(),
@@ -82,11 +88,21 @@ const quoteDraftRequestSchema = z.object({
       id: z.string().trim().min(1), sourceId: z.string().trim().min(1),
       productId: z.string().trim().min(1), description: z.string().trim().min(1).max(2000),
       quantity: z.number().int().positive().max(1_000_000),
+      unit: z.string().trim().min(1).max(40).optional(),
       unitCostKrw: draftMoneySchema, unitPriceKrw: draftMoneySchema,
       vendorAccountId: z.string().trim().min(1).optional(),
     }).strict()).min(1).max(100),
     options: z.array(z.string().trim().min(1).max(2000)).max(100),
     templateRef: z.string().trim().min(1).max(1000),
+    templateObservation: z.object({
+      filename: z.string().trim().min(1).max(1000),
+      bytes: z.number().int().positive(),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      expectedCandidateSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+      sheetNames: z.array(z.string().trim().min(1).max(200)).min(1).max(100),
+      mountedItemId: z.string().trim().min(1).max(200),
+      historicalCandidateId: z.string().trim().min(1).max(200),
+    }).strict().optional(),
     vat: z.object({
       netAmountKrw: draftMoneySchema, vatAmountKrw: draftMoneySchema, grossAmountKrw: draftMoneySchema,
     }).strict(),
@@ -429,6 +445,55 @@ export function registerCustomerWorkOsV2Routes(
         }
       });
     }
+    app.get("/api/cwos/v2/mail-candidates/review-cards", async (request, reply) => {
+      try {
+        const authenticatedActor = actor(request, options.actorBinding);
+        const envelope = await runtime.readAuthorized(authenticatedActor);
+        const reviews = envelope.state.inbox.mailCandidateReviews ?? [];
+        const workLinks = envelope.state.inbox.mailWorkLinks ?? [];
+        const quoteDrafts = envelope.state.quoteDrafts ?? [];
+        const cards = (envelope.state.inbox.mailCandidates ?? [])
+          .filter(candidate => candidate.workspaceId === authenticatedActor.workspaceId)
+          .map(candidate => {
+            const latestReview = reviews
+              .filter(item => item.candidateId === candidate.id)
+              .sort((left, right) => left.version - right.version)
+              .at(-1) ?? null;
+            const workLink = workLinks.find(link =>
+              link.workspaceId === authenticatedActor.workspaceId
+              && link.linkStatus === "ACTIVE"
+              && link.provider === candidate.provider
+              && link.mailbox === candidate.mailbox
+              && link.sourceLocator === candidate.sourceLocator,
+            ) ?? null;
+            const engagementId = workLink?.workItemId ?? null;
+            const linkedQuoteDraftIds = engagementId
+              ? quoteDrafts.filter(draft => draft.quote.engagementId === engagementId).map(draft => draft.identity)
+              : [];
+            return {
+              candidateId: candidate.id,
+              candidateStatus: candidate.status,
+              confirmed: candidate.confirmed,
+              freshness: candidate.freshness,
+              createdAt: candidate.createdAt,
+              reviewOutcome: latestReview?.outcome ?? null,
+              accountId: latestReview?.accountId ?? null,
+              engagementId,
+              workLinkId: workLink?.id ?? null,
+              quoteDraftIds: linkedQuoteDraftIds,
+              renewalDraftIds: [],
+              approvalStatus: linkedQuoteDraftIds.length > 0 ? "NOT_APPROVED" : "PENDING_REVIEW",
+            };
+          });
+        return reply.status(200).send({
+          workspaceId: authenticatedActor.workspaceId,
+          count: cards.length,
+          cards,
+        });
+      } catch (error) {
+        return sendKnownError(reply, error);
+      }
+    });
   }
 
   if (options.mailCandidateWriter) {
@@ -553,6 +618,13 @@ export function registerCustomerWorkOsV2Routes(
               "SELECT id FROM cwos_accounts WHERE workspace_id=$1::uuid AND id=$2", [authenticatedActor.workspaceId, input.accountId],
             ));
             if (!rows.rows[0]) throw new CustomerWorkOsV2Error("ACCOUNT_NOT_FOUND", "account is not available in this workspace");
+            if (input.engagementId) {
+              const engRows = await pool.withWorkspaceScope(authenticatedActor.workspaceId, db => db.query<{ id: string }>(
+                "SELECT id FROM cwos_engagements WHERE workspace_id=$1::uuid AND id=$2",
+                [authenticatedActor.workspaceId, input.engagementId],
+              ));
+              if (!engRows.rows[0]) throw new CustomerWorkOsV2Error("ENGAGEMENT_NOT_FOUND", "engagement is not available in this workspace");
+            }
             outcome = "LINKED"; accountId = rows.rows[0].id; break;
           }
           case "NEW_ACCOUNT": outcome = "NEW_ACCOUNT_CANDIDATE"; companyName = input.companyName; break;
@@ -560,11 +632,15 @@ export function registerCustomerWorkOsV2Routes(
         }
         command = "mail.candidate.review";
         payload = { id: `mail-review-${v2Hash({ workspaceId: authenticatedActor.workspaceId, candidateId: input.candidateId, key }).slice(0, 32)}`, candidateId: input.candidateId, outcome,
-          ...(accountId ? { accountId } : {}), ...(companyName ? { companyName } : {}), ...(reason ? { reason } : {}) };
+          ...(accountId ? { accountId } : {}), ...(companyName ? { companyName } : {}), ...(reason ? { reason } : {}),
+          ...(input.action === "LINK" && input.engagementId ? { engagementId: input.engagementId } : {}) };
       }
       const result = await runtime.command({ workspaceId: authenticatedActor.workspaceId, actor: authenticatedActor,
         expectedVersion: input.expectedVersion, idempotencyKey: key, command, payload });
-      return reply.status(200).send({ review: result.result, runtimeVersion: result.envelope.version });
+      const reviewResult = input.action === "LINK" && input.engagementId
+        ? result.result as { review: unknown; workLink: unknown }
+        : { review: result.result };
+      return reply.status(200).send({ ...reviewResult, runtimeVersion: result.envelope.version });
     } catch (error) { return sendKnownError(reply, error); }
   });
 
@@ -635,8 +711,12 @@ export function registerCustomerWorkOsV2Routes(
         const result = await runtime.command({
           workspaceId: owner.workspaceId, actor: owner, expectedVersion: input.expectedVersion,
           idempotencyKey: header(request, "idempotency-key"), command: "w05.contractDraft",
-          payload: { renewalId: input.renewalId, revisionId: input.revisionId,
-            revisionLabel: input.revisionLabel, source, terms: input.terms },
+          payload: {
+            renewalId: input.renewalId, revisionId: input.revisionId,
+            revisionLabel: input.revisionLabel, source, terms: input.terms,
+            ...(input.siteCode !== undefined ? { siteCode: input.siteCode } : {}),
+            ...(input.deadlines !== undefined ? { deadlines: input.deadlines } : {}),
+          },
         });
         return reply.status(201).send({ draft: result.result, runtimeVersion: result.envelope.version });
       }
@@ -733,12 +813,13 @@ export function registerCustomerWorkOsV2Routes(
           "command and non-negative expectedVersion are required",
         );
       }
-      if (typeof command === "string" && (command.startsWith("mail.candidate.review") || command === "w05.contractDraft")) {
+      const commandName = command.trim();
+      if (commandName.startsWith("mail.candidate.review") || commandName === "w05.contractDraft") {
         throw new CustomerWorkOsV2Error("TRUSTED_REVIEW_ROUTE_REQUIRED", "candidate reviews must use the trusted review route");
       }
       const idempotencyKey = header(request, "idempotency-key");
       let commandPayload = payload;
-      if (command.trim() === "business.reconcileNormalized") {
+      if (commandName === "business.reconcileNormalized") {
         await runtime.readAuthorized(authenticatedActor);
         assertStepUp(authenticatedActor);
         const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
@@ -769,7 +850,7 @@ export function registerCustomerWorkOsV2Routes(
         actor: authenticatedActor,
         expectedVersion,
         idempotencyKey,
-        command: command.trim(),
+        command: commandName,
         payload: commandPayload,
       });
       reply.header("Idempotency-Key", idempotencyKey);

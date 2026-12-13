@@ -132,7 +132,9 @@ export function createApp(options: CustomerWorkOsV2AppOptions = {}): FastifyInst
       const path = request.url.split("?")[0];
       if (machineBinding.mailCandidateReadOnly) {
         if (request.method === "GET" && (path === "/api/cwos/v2/mail-candidates"
-          || path === "/api/cwos/v2/mail-candidates/count" || path === "/health")) return;
+          || path === "/api/cwos/v2/mail-candidates/count"
+          || path === "/api/cwos/v2/mail-candidates/review-cards"
+          || path === "/health")) return;
         return reply.status(403).send({ error: "MAIL_CANDIDATE_READ_ONLY" });
       }
       if (machineBinding.mailCandidateCreateOnly) {

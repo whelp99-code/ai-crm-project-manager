@@ -473,7 +473,9 @@ export class CustomerWorkOsV2Platform {
     }
     const prior = this.quoteDrafts.get(draft.identity);
     if (prior) {
-      if (JSON.stringify(stable(prior)) !== JSON.stringify(stable(draft))) {
+      // Older drafts persisted the PO inputs before the derived PO draft was introduced.
+      const comparablePrior = { ...prior, purchaseOrderDraft: prior.purchaseOrderDraft ?? draft.purchaseOrderDraft };
+      if (JSON.stringify(stable(comparablePrior)) !== JSON.stringify(stable(draft))) {
         throw new CustomerWorkOsV2Error("IDEMPOTENCY_CONFLICT", "draft identity already records different input");
       }
       return copy(prior);

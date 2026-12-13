@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CustomerWorkOsV2Platform, type V2Actor } from "../src/customer-work-os-v2/index.js";
 import { CustomerWorkOsError } from "../src/customer-work-os.js";
 import { buildW01QuoteDraft, createW01QuoteDraftStore, readMountedTemplateMeasurement, renderQuoteDraftPreview, W01QuoteDraftAdapter, type W01QuoteDraftInput } from "../src/index.js";
 
@@ -30,6 +31,22 @@ const input: W01QuoteDraftInput = {
   vat: { netAmountKrw: "100000000", vatAmountKrw: "10000000", grossAmountKrw: "110000000" },
   po: { customerPoId: "quote", supplierPoId: "po" },
 };
+
+describe("W01 persisted quote draft replay", () => {
+  it("replays a legacy quote that predates the derived purchase order draft", () => {
+    const { workspaceId } = input.engagement;
+    const actor: V2Actor = { workspaceId, principalId: "owner", kind: "human", stepUpVerified: true };
+    const platform = new CustomerWorkOsV2Platform(workspaceId);
+    const state = platform.exportState();
+    const legacy = buildW01QuoteDraft(input);
+    delete legacy.purchaseOrderDraft;
+    platform.hydrateState({ ...state, quoteDrafts: [legacy] });
+
+    expect(platform.recordQuoteDraft(input, actor)).toEqual(legacy);
+    expect(() => platform.recordQuoteDraft({ ...input, scope: "Different scope" }, actor))
+      .toThrowError(expect.objectContaining({ code: "IDEMPOTENCY_CONFLICT" }));
+  });
+});
 
 describe("W01 quote draft adapter", () => {
   it.each([

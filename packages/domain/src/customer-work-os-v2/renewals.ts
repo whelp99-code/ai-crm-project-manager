@@ -19,6 +19,13 @@ export interface W05ClauseCitation {
   sourceHash: string;
 }
 
+export interface W05RenewalDeadlines {
+  contractExpiry?: string | null | undefined;
+  licenseExpiry?: string | null | undefined;
+  supplierQuoteValidity?: string | null | undefined;
+  bidDeadline?: string | null | undefined;
+}
+
 export interface W05RenewalRevisionInput {
   renewalId: string;
   workspaceId: string;
@@ -31,6 +38,8 @@ export interface W05RenewalRevisionInput {
   content: string;
   citations: W05ClauseCitation[];
   contractDraft?: W05ContractDraft;
+  siteCode?: string | undefined;
+  deadlines?: W05RenewalDeadlines | undefined;
 }
 
 export interface W05ContractItem {
@@ -65,6 +74,8 @@ export interface W05RenewalRevision extends W05RenewalRevisionInput {
   version: number;
   sourceHash: string;
   recordedByPrincipalId: string;
+  conflictStatus?: "REVIEW_REQUIRED";
+  conflictReasons?: string[];
 }
 
 export interface W05InternalCandidateReceipt {
@@ -73,6 +84,8 @@ export interface W05InternalCandidateReceipt {
   status: "INTERNAL_CANDIDATE";
   approvalStatus: "NOT_APPROVED";
   createdAt: string;
+  conflictStatus?: "REVIEW_REQUIRED";
+  conflictReasons?: string[];
 }
 
 export interface W05RenewalDraft {
@@ -161,6 +174,16 @@ function contractTerms(input: W05ContractTerms): W05ContractTerms {
     conditions: input.conditions === null ? null : input.conditions.map(value => required(value, "contract.condition")) };
 }
 
+function normalizeDeadlines(input?: W05RenewalDeadlines): W05RenewalDeadlines | undefined {
+  if (input === undefined) return undefined;
+  const result: W05RenewalDeadlines = {};
+  if (input.contractExpiry !== undefined) result.contractExpiry = validateDate(input.contractExpiry);
+  if (input.licenseExpiry !== undefined) result.licenseExpiry = validateDate(input.licenseExpiry);
+  if (input.supplierQuoteValidity !== undefined) result.supplierQuoteValidity = validateDate(input.supplierQuoteValidity);
+  if (input.bidDeadline !== undefined) result.bidDeadline = validateDate(input.bidDeadline);
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 function revisionRequestHash(input: Omit<W05RenewalRevision, "version" | "recordedByPrincipalId">): string {
   const canonical = {
     renewalId: input.renewalId,
@@ -174,6 +197,8 @@ function revisionRequestHash(input: Omit<W05RenewalRevision, "version" | "record
     content: input.content,
     sourceHash: input.sourceHash,
     citations: input.citations,
+    ...(input.siteCode === undefined ? {} : { siteCode: input.siteCode }),
+    ...(input.deadlines === undefined ? {} : { deadlines: input.deadlines }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
@@ -182,7 +207,10 @@ export class W05RenewalRevisionService {
   private drafts = new Map<string, W05RenewalDraft>();
 
   recordContractDraft(
-    input: { renewalId: string; revisionId: string; revisionLabel: string; source: W05ContractSource; terms: W05ContractTerms },
+    input: {
+      renewalId: string; revisionId: string; revisionLabel: string; source: W05ContractSource; terms: W05ContractTerms;
+      siteCode?: string | undefined; deadlines?: W05RenewalDeadlines | undefined;
+    },
     actor: V2Actor,
     now: string,
   ): W05RenewalDraft {
@@ -215,6 +243,8 @@ export class W05RenewalRevisionService {
       content, citations: [{ clauseId: "structured-contract", startByte: 0,
         endByte: Buffer.byteLength(content, "utf8"), text: content, sourceHash }],
       contractDraft: draft,
+      ...(input.siteCode === undefined ? {} : { siteCode: input.siteCode }),
+      ...(input.deadlines === undefined ? {} : { deadlines: input.deadlines }),
     }, actor, now);
   }
 
@@ -237,6 +267,8 @@ export class W05RenewalRevisionService {
     }
     const sourceHash = createHash("sha256").update(content, "utf8").digest("hex");
     const citations = normalizeCitations(content, input.citations, sourceHash);
+    const siteCode = input.siteCode === undefined ? undefined : required(input.siteCode, "siteCode");
+    const deadlines = normalizeDeadlines(input.deadlines);
     const normalized = {
       renewalId,
       workspaceId,
@@ -250,6 +282,8 @@ export class W05RenewalRevisionService {
       sourceHash,
       citations,
       ...(input.contractDraft === undefined ? {} : { contractDraft: copy(input.contractDraft) }),
+      ...(siteCode === undefined ? {} : { siteCode }),
+      ...(deadlines === undefined ? {} : { deadlines }),
     };
     const requestHash = revisionRequestHash(normalized);
     const prior = this.drafts.get(renewalId);
@@ -263,9 +297,23 @@ export class W05RenewalRevisionService {
       }
       return copy(prior!);
     }
+    const latestPrior = prior?.revisions.at(-1);
+    const conflictReasons: string[] = [];
+    if (latestPrior) {
+      if (latestPrior.expiresOn !== null && expiresOn !== null && latestPrior.expiresOn !== expiresOn) {
+        conflictReasons.push("EXPIRY_DATE_CONFLICT");
+      }
+      if (latestPrior.siteCode && siteCode && latestPrior.siteCode !== siteCode) {
+        conflictReasons.push("SITE_CODE_CONFLICT");
+      }
+    }
+    const conflictPatch = conflictReasons.length > 0
+      ? { conflictStatus: "REVIEW_REQUIRED" as const, conflictReasons }
+      : {};
     const version = (prior?.version ?? 0) + 1;
     const revision: W05RenewalRevision = {
       ...normalized,
+      ...conflictPatch,
       version,
       recordedByPrincipalId: actor.principalId,
     };
@@ -275,6 +323,7 @@ export class W05RenewalRevisionService {
       status: "INTERNAL_CANDIDATE",
       approvalStatus: "NOT_APPROVED",
       createdAt: validateObservedAt(now),
+      ...conflictPatch,
     };
     const draft: W05RenewalDraft = {
       id: renewalId,
