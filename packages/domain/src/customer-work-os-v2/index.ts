@@ -16,3 +16,4 @@ export * from "./admin.js";
 export * from "./operations.js";
 export * from "./follow-up.js";
 export * from "./platform.js";
+export * from "./notion-incremental-sync.js";
