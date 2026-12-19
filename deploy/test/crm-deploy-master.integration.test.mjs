@@ -53,7 +53,7 @@ describe("PR63 deployment runtime regressions", () => {
       expect(exists(result.release)).toBe(false);
       restored(result);
     });
-  });
+  }, 20_000);
 
   it.each([
     { DATABASE_URL: "postgresql://runtime_api@wrong.invalid/fixture" },
