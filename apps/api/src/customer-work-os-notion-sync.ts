@@ -38,6 +38,14 @@ export interface NotionSyncReport {
 
 const FORBIDDEN_DATABASES = new Set(["ai_crm"]);
 
+/** The owner's approval for one production sync. It covers exactly one plan built from one snapshot. */
+export interface NotionSyncProductionApproval {
+  readonly approvedBy: string;
+  readonly reference: string;
+  readonly planHash: string;
+  readonly snapshotSha256: string;
+}
+
 function importedEngagementType(stage: string): "opportunity" | "delivery" | "maintenance" {
   if (["DELIVERY", "ACCEPTANCE", "BILLING", "COLLECTION", "CLOSED"].includes(stage)) return "delivery";
   if (stage === "ON_HOLD") return "maintenance";
@@ -446,7 +454,7 @@ function reportOf(diff: NotionSyncDiff, extraHolds: NotionSyncHold[], flags: { a
   };
 }
 
-async function loadLive(connection: NotionSyncConnection, workspaceId: string): Promise<{ live: NotionSyncLiveEntity[]; settled: Set<string> }> {
+export async function loadLive(connection: NotionSyncConnection, workspaceId: string): Promise<{ live: NotionSyncLiveEntity[]; settled: Set<string> }> {
   const live: NotionSyncLiveEntity[] = [];
   for (const kind of Object.keys(LIVE_SQL) as NotionSyncKind[]) {
     const result = await connection.query<Record<string, unknown>>(LIVE_SQL[kind], [workspaceId]);
@@ -574,6 +582,7 @@ export async function syncApprovedNotionPlan(input: {
   dryRun?: boolean;
   now?: string;
   snapshotPageIds?: ReadonlySet<string>;
+  productionApproval?: NotionSyncProductionApproval;
   injectFailureAfterMarker?: () => Promise<void>;
 }): Promise<NotionSyncReport> {
   if (input.record.status !== "APPROVED" && input.record.status !== "APPLIED") {
@@ -588,7 +597,9 @@ export async function syncApprovedNotionPlan(input: {
     await connection.query("SELECT set_config('app.cwos_notion_sync', 'on', true)", []);
     const database = await connection.query<{ name: string }>("SELECT current_database() AS name");
     const databaseName = database.rows[0]?.name;
-    if (!input.dryRun && databaseName && FORBIDDEN_DATABASES.has(databaseName)) {
+    const approved = input.productionApproval?.planHash === input.record.planHash
+      && input.productionApproval.snapshotSha256 === input.snapshotSha256;
+    if (!input.dryRun && databaseName && FORBIDDEN_DATABASES.has(databaseName) && !approved) {
       throw new CustomerWorkOsError("INVALID_STATE", "refusing to sync into ai_crm");
     }
     const existing = await connection.query(

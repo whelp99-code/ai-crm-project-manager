@@ -118,6 +118,25 @@ describe("syncApprovedNotionPlan", () => {
     })).rejects.toThrow(/ai_crm/);
     expect(queries.some((query) => query === "COMMIT")).toBe(false);
   });
+
+  it.each([
+    { name: "the approved plan and snapshot", planHash: undefined, snapshotSha256: "sha256:test", commits: true },
+    { name: "another plan", planHash: "fnv1a32:00000000", snapshotSha256: "sha256:test", commits: false },
+    { name: "another snapshot", planHash: undefined, snapshotSha256: "sha256:other", commits: false },
+  ])("applies into ai_crm only for $name", async ({ planHash, snapshotSha256, commits }) => {
+    const queries: string[] = [];
+    const plan = record();
+    const run = syncApprovedNotionPlan({
+      pool: fakePool(queries, { database: "ai_crm" }),
+      record: plan,
+      principalId: "owner",
+      snapshotSha256: "sha256:test",
+      productionApproval: { approvedBy: "owner", reference: "test", planHash: planHash ?? plan.planHash, snapshotSha256 },
+    });
+    if (commits) await run;
+    else await expect(run).rejects.toThrow(/ai_crm/);
+    expect(queries.some((query) => query === "COMMIT")).toBe(commits);
+  });
 });
 
 describe("notion sync canonical round-trip", () => {
