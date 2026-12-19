@@ -82,6 +82,7 @@ export type IncrementalApplyDecision =
   | { readonly kind: "refused"; readonly reason: "PRODUCTION_DATABASE" | "NOTION_WRITE" | "LIVE_APPLY_DISABLED" };
 
 const MONEY_FIELDS = ["net_amount_krw", "vat_amount_krw", "gross_amount_krw", "direction", "account_id"] as const;
+const SETTLED_LIFECYCLES: ReadonlySet<unknown> = new Set(["PARTIAL", "SETTLED"]);
 const ENGAGEMENT_STAGES = new Set([
   "INQUIRY", "DISCOVERY", "PROPOSAL", "NEGOTIATION", "CONTRACTED", "DELIVERY", "ACCEPTANCE",
   "BILLING", "COLLECTION", "CLOSED", "ON_HOLD", "LOST", "CANCELLED",
@@ -120,7 +121,14 @@ function updatable(kind: NotionSyncKind): readonly string[] {
 }
 
 export function notionSyncFieldEqual(left: unknown, right: unknown): boolean {
-  return normalizeField(left) === normalizeField(right);
+  return normalizeField(left) === normalizeField(right) || sameCalendarDate(left, right) || sameCalendarDate(right, left);
+}
+
+// pg returns a DATE column as local midnight, which is a different instant from the UTC midnight of the same date outside UTC.
+function sameCalendarDate(date: unknown, stored: unknown): boolean {
+  if (typeof date !== "string" || !(stored instanceof Date)) return false;
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return parts !== null && new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])).getTime() === stored.getTime();
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -165,6 +173,10 @@ function changedFields(desired: NotionSyncEntity, live: NotionSyncLiveEntity): R
     if (!notionSyncFieldEqual(desired.fields[key], live.fields[key])) next[key] = desired.fields[key];
   }
   return next;
+}
+
+function commitmentDone(live: NotionSyncLiveEntity): boolean {
+  return live.commitmentDoneWithEvidence ?? (live.kind === "commitment" && live.fields.status === "DONE");
 }
 
 function schemaReject(entity: NotionSyncEntity): boolean {
@@ -235,7 +247,7 @@ export function diffNotionSync(input: NotionSyncDiffInput): NotionSyncDiff {
       holds.push({ notionPageId: row.pageId, kind: row.kind, reason: "CORE5_DRIFT" });
       continue;
     }
-    if (live.commitmentDoneWithEvidence && Object.keys(changedFields(row, live)).length > 0) {
+    if (commitmentDone(live) && Object.keys(changedFields(row, live)).length > 0) {
       holds.push({ notionPageId: row.pageId, kind: row.kind, reason: "COMMITMENT_DONE" });
       continue;
     }
@@ -252,7 +264,7 @@ export function diffNotionSync(input: NotionSyncDiffInput): NotionSyncDiff {
         for (const key of stopped) delete changes[key];
       }
       const lifecycleChanging = "lifecycle" in changes;
-      const settledSide = row.fields.lifecycle === "SETTLED" || live.fields.lifecycle === "SETTLED" || live.hasSettlement === true || settled.has(row.id);
+      const settledSide = SETTLED_LIFECYCLES.has(row.fields.lifecycle) || SETTLED_LIFECYCLES.has(live.fields.lifecycle) || live.hasSettlement === true || settled.has(row.id);
       if (lifecycleChanging && settledSide) {
         holds.push({ notionPageId: row.pageId, kind: row.kind, reason: "SETTLEMENT_CHANGED" });
         delete changes.lifecycle;
@@ -278,11 +290,11 @@ export function diffNotionSync(input: NotionSyncDiffInput): NotionSyncDiff {
       holds.push({ notionPageId: live.pageId, kind: live.kind, reason: "CORE5_DRIFT" });
       continue;
     }
-    if (live.kind === "financial_item" && (live.hasSettlement === true || settled.has(live.id) || live.fields.lifecycle === "SETTLED")) {
+    if (live.kind === "financial_item" && (live.hasSettlement === true || settled.has(live.id) || SETTLED_LIFECYCLES.has(live.fields.lifecycle))) {
       holds.push({ notionPageId: live.pageId, kind: live.kind, reason: "SETTLED_ARCHIVE" });
       continue;
     }
-    if (live.commitmentDoneWithEvidence) {
+    if (commitmentDone(live)) {
       holds.push({ notionPageId: live.pageId, kind: live.kind, reason: "COMMITMENT_DONE" });
       continue;
     }
@@ -315,6 +327,18 @@ export function diffNotionSync(input: NotionSyncDiffInput): NotionSyncDiff {
       continue;
     }
     settlementInserts.push(row);
+  }
+
+  if (input.desiredSettlements) {
+    const stillSettled = new Set(input.desiredSettlements.map((row) => row.financialItemId));
+    const heldPages = new Set(holds.map((hold) => hold.notionPageId));
+    for (const row of input.desired) {
+      const live = row.kind === "financial_item" ? liveById.get(`financial_item\u0000${row.id}`) : undefined;
+      if (!live || stillSettled.has(row.id) || heldPages.has(row.pageId) || heldPages.has(row.notionPageId)) continue;
+      if (live.hasSettlement === true || settled.has(row.id)) {
+        holds.push({ notionPageId: row.notionPageId, kind: "settlement", reason: "SETTLEMENT_CHANGED" });
+      }
+    }
   }
 
   return { inserts, updates, archives, holds, settlementInserts, settlementUpdates: [], deletes: [] };

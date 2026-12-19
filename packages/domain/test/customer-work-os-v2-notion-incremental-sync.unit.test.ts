@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decideIncrementalApply,
   diffNotionSync,
+  notionSyncFieldEqual,
   type NotionSyncEntity,
   type NotionSyncLiveEntity,
   type NotionSyncSettlement,
@@ -115,6 +116,72 @@ describe("v2 notion incremental sync", () => {
     });
     expect(diff.archives).toEqual([]);
     expect(diff.holds.map((hold) => hold.reason)).toEqual(["SETTLED_ARCHIVE"]);
+  });
+
+  it("holds a settlement that disappeared from the snapshot", () => {
+    const diff = diffNotionSync({
+      desired: [finance(baseFields)],
+      live: [finance(baseFields)],
+      snapshotPageIds: new Set([pageId]),
+      desiredSettlements: [],
+      liveSettlements: [settlement("110")],
+    });
+    expect(diff.holds).toEqual([{ notionPageId: pageId, kind: "settlement", reason: "SETTLEMENT_CHANGED" }]);
+    expect(diff.updates).toEqual([]);
+  });
+
+  it("does not compare settlements when the snapshot carries none", () => {
+    const diff = diffNotionSync({
+      desired: [finance(baseFields)],
+      live: [finance(baseFields)],
+      snapshotPageIds: new Set([pageId]),
+      liveSettlements: [settlement("110")],
+    });
+    expect(diff.holds).toEqual([]);
+  });
+
+  it("holds a partially settled row against archive and lifecycle change", () => {
+    const partial = finance({ ...baseFields, lifecycle: "PARTIAL" });
+    const archived = diffNotionSync({ desired: [], live: [partial], snapshotPageIds: new Set() });
+    expect(archived.archives).toEqual([]);
+    expect(archived.holds.map((hold) => hold.reason)).toEqual(["SETTLED_ARCHIVE"]);
+
+    const changed = diffNotionSync({
+      desired: [finance({ ...baseFields, lifecycle: "BILLED" })],
+      live: [partial],
+      snapshotPageIds: new Set([pageId]),
+    });
+    expect(changed.updates).toEqual([]);
+    expect(changed.holds.map((hold) => hold.reason)).toEqual(["SETTLEMENT_CHANGED"]);
+  });
+
+  it("holds a done commitment when the evidence flag is omitted", () => {
+    const done: NotionSyncLiveEntity = {
+      kind: "commitment",
+      id: "commitment-1",
+      notionPageId: pageId,
+      pageId,
+      fields: { description: "send quote", status: "DONE" },
+    };
+    const changed = diffNotionSync({
+      desired: [{ ...done, fields: { description: "send quote", status: "OPEN" } }],
+      live: [done],
+      snapshotPageIds: new Set([pageId]),
+    });
+    expect(changed.updates).toEqual([]);
+    expect(changed.holds.map((hold) => hold.reason)).toEqual(["COMMITMENT_DONE"]);
+
+    const archived = diffNotionSync({ desired: [], live: [done], snapshotPageIds: new Set() });
+    expect(archived.archives).toEqual([]);
+    expect(archived.holds.map((hold) => hold.reason)).toEqual(["COMMITMENT_DONE"]);
+  });
+
+  it("matches a calendar date with the driver's local-midnight Date", () => {
+    expect(notionSyncFieldEqual("2026-08-13", new Date(2026, 7, 13))).toBe(true);
+    expect(notionSyncFieldEqual(new Date(2026, 7, 13), "2026-08-13")).toBe(true);
+    expect(notionSyncFieldEqual("2026-08-13", new Date("2026-08-13T00:00:00.000Z"))).toBe(true);
+    expect(notionSyncFieldEqual("2026-08-13", new Date(2026, 7, 14))).toBe(false);
+    expect(notionSyncFieldEqual("2026-08-13", new Date(2026, 7, 13, 15, 30))).toBe(false);
   });
 
   it("writes nothing when the plan hash was already applied", () => {
