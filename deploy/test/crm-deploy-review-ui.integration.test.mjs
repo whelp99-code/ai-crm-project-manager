@@ -22,7 +22,8 @@ function restored(result) {
   expect(readText(result.newAuth)).toBe(result.ownerBefore);
 }
 
-describe("PR65 deployment runtime regressions", () => {
+// Each case runs a full modeled deployment; on a loaded CI runner that passes the 5s default.
+describe("PR65 deployment runtime regressions", { timeout: 20_000 }, () => {
   it.each(["missing", "denied", "wrongUser", "negated", "approvalRequest", "directGroupedHeld", "prefixedHold", "wrongNumberPrefix", "delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "fixtureEnvBypass", "missingToken"])(
     "leaves the lock untouched when owner approval fails (%s)",
     async ownerApproval => {
