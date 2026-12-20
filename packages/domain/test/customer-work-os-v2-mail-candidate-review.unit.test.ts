@@ -36,4 +36,20 @@ describe("CWOS v2 Mail candidate review", () => {
     expect(() => inbox.undoMailCandidateReview({ id: "r3", workspaceId: "ws", candidateId: candidate.id,
       reviewId: "wrong" }, owner, "2026-10-09T00:00:00.000Z")).toThrowError(expect.objectContaining({ code: "MAIL_CANDIDATE_REVIEW_NOT_ACTIVE" }));
   });
+
+  it("lets only the creating service link an unreviewed candidate, and never again after an owner undo", () => {
+    const inbox = new UnifiedInboxService();
+    inbox.createMailCandidate(candidate, worker, "2026-10-09T00:00:00.000Z");
+    const input = { id: "auto-1", workspaceId: "ws", candidateId: candidate.id, accountId: "acct-1", senderDomain: "acme.test" };
+    for (const actor of [owner, { ...worker, principalId: "another-service" }]) {
+      expect(() => inbox.autoLinkMailCandidate(input, actor, "2026-10-09T00:01:00.000Z"))
+        .toThrowError(expect.objectContaining({ code: "MAIL_CANDIDATE_WRITER_REQUIRED" }));
+    }
+    const linked = inbox.autoLinkMailCandidate(input, worker, "2026-10-09T00:01:00.000Z");
+    expect(linked).toMatchObject({ outcome: "LINKED", accountId: "acct-1", reason: "SENDER_DOMAIN:acme.test", reviewedByPrincipalId: "writer", version: 1 });
+    expect(inbox.undoMailCandidateReview({ id: "undo-1", workspaceId: "ws", candidateId: candidate.id, reviewId: linked.id }, owner, "2026-10-09T00:02:00.000Z"))
+      .toMatchObject({ outcome: "UNDONE", version: 2 });
+    expect(() => inbox.autoLinkMailCandidate({ ...input, id: "auto-2" }, worker, "2026-10-09T00:03:00.000Z"))
+      .toThrowError(expect.objectContaining({ code: "MAIL_CANDIDATE_ALREADY_REVIEWED" }));
+  });
 });

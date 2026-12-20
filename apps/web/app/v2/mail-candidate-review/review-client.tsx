@@ -92,6 +92,8 @@ function CandidateCard({ candidate, accounts, disabled, decide, role }: {
         <div className={styles.current}>
           <p>{candidate.review?.companyName ?? accounts.find(a => a.id === candidate.review?.accountId)?.name
             ?? candidate.review?.reason ?? "검토 기록을 보관했습니다."}</p>
+          {candidate.review?.reason?.startsWith("SENDER_DOMAIN:")
+            && <p className="meta">보낸 사람 도메인({candidate.review.reason.slice("SENDER_DOMAIN:".length)})으로 자동 연결됨</p>}
           {role === "owner" && <button type="button" disabled={disabled} onClick={() => {
             if (candidate.review) void decide(candidate.id, { action: "UNDO", reviewId: candidate.review.id });
           }}>되돌리기</button>}
