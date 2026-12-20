@@ -550,7 +550,8 @@ export function registerCustomerWorkOsV2Routes(
           const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
           if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "workspace-scoped accounts require PostgreSQL");
           const account = await pool.withWorkspaceScope(authenticatedActor.workspaceId, async db => (await db.query<{ id: string }>(
-            "SELECT id FROM cwos_accounts WHERE workspace_id=$1::uuid AND id=$2 AND archived_at IS NULL", [authenticatedActor.workspaceId, accountId],
+            // to_jsonb: databases built from the migrations alone have no archived_at column.
+            "SELECT id FROM cwos_accounts account WHERE workspace_id=$1::uuid AND id=$2 AND to_jsonb(account)->>'archived_at' IS NULL", [authenticatedActor.workspaceId, accountId],
           )).rows[0]);
           if (!account) throw new CustomerWorkOsV2Error("ACCOUNT_NOT_FOUND", "account is not available in this workspace");
           const result = await runtime.command({
