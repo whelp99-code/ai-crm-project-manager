@@ -28,6 +28,7 @@ export interface OperatingEnv {
   readonly CWOS_V2_MAIL_READER_ACCOUNT_MASTER_GET?: string;
   readonly CWOS_V2_MAIL_CANDIDATE_WRITER_PRINCIPAL_ID?: string;
   readonly CWOS_V2_MAIL_CANDIDATE_WRITER_KEY_FILE?: string;
+  readonly CWOS_V2_MAIL_CANDIDATE_WRITER_SENDER_ACCOUNTS_FILE?: string;
   readonly CWOS_V2_JARVIS_CANDIDATE_READER_PRINCIPAL_ID?: string;
   readonly CWOS_V2_JARVIS_CANDIDATE_READER_KEY_FILE?: string;
   readonly [key: string]: string | undefined;
@@ -47,6 +48,7 @@ export interface OperatingConfig {
   readonly sessionSecret?: string;
   readonly proxySecret?: string;
   readonly mailAccountMasterRead?: true;
+  readonly mailSenderAccounts?: ReadonlyMap<string, string>;
 }
 
 function required(env: OperatingEnv, name: keyof OperatingEnv): string {
@@ -83,6 +85,20 @@ function privateTextFile(path: string, label: string): string {
   } finally {
     closeSync(fd);
   }
+}
+
+function senderAccountsFile(path: string): ReadonlyMap<string, string> {
+  const invalid = new Error("[OPS_BOOT_SENDER_ACCOUNTS_INVALID] sender accounts must be a JSON object of lowercase domain to account id");
+  let value: unknown;
+  try { value = JSON.parse(privateTextFile(path, "Mail sender accounts")); } catch (error) {
+    if (error instanceof SyntaxError) throw invalid;
+    throw error;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid;
+  const entries = Object.entries(value);
+  if (entries.length === 0 || entries.some(([domain, account]) => !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/u.test(domain)
+    || typeof account !== "string" || !account.trim())) throw invalid;
+  return new Map(entries as [string, string][]);
 }
 
 function rejectInheritedOperatorIdentity(env: OperatingEnv): void {
@@ -215,7 +231,9 @@ export function parseOperatingConfig(env: OperatingEnv = process.env): Operating
     if (apiKey.length < 32 || /\s/u.test(apiKey)) {
       throw new Error("[OPS_BOOT_WRITER_KEY_TOO_SHORT] candidate writer key requires at least 32 non-whitespace characters");
     }
-    return { mode, databaseUrl, adminDatabaseUrl, modelGatewayDatabaseUrl, port, workspaceId, apiKey, principalId };
+    const senderAccounts = env.CWOS_V2_MAIL_CANDIDATE_WRITER_SENDER_ACCOUNTS_FILE?.trim();
+    return { mode, databaseUrl, adminDatabaseUrl, modelGatewayDatabaseUrl, port, workspaceId, apiKey, principalId,
+      ...(senderAccounts ? { mailSenderAccounts: senderAccountsFile(senderAccounts) } : {}) };
   }
   if (Object.keys(env).some(name => name.startsWith("CWOS_V2_MAIL_CANDIDATE_WRITER_") && env[name]?.trim())) {
     throw new Error("[OPS_BOOT_READER_WRITER_ENV_FORBIDDEN] Mail reader must not inherit the candidate writer profile");
@@ -293,6 +311,7 @@ export function createOperatingApp(
             ...(config.mode === "mail-candidate-writer" ? { mailCandidateCreateOnly: true } : { readOnly: true }),
             ...(config.mode === "jarvis-candidate-reader" ? { mailCandidateReadOnly: true } : {}),
             ...(config.mailAccountMasterRead ? { mailAccountMasterRead: true } : {}),
+            ...(config.mailSenderAccounts ? { mailSenderAccounts: config.mailSenderAccounts } : {}),
           },
       });
   if (config.mode === "mail-candidate-writer" || config.mode === "jarvis-candidate-reader") return app;

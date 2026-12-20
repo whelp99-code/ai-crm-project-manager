@@ -39,6 +39,8 @@ export type CustomerWorkOsV2AppOptions = CreateAppOptions & {
     readonly mailAccountMasterRead?: true;
     /** Separate service credential: only the Mail candidate-create route is admitted. */
     readonly mailCandidateCreateOnly?: true;
+    /** Candidate writer may also link its own unreviewed candidates, for these sender domains only. */
+    readonly mailSenderAccounts?: ReadonlyMap<string, string>;
     /** Separate JARVIS credential: only candidate list/count GETs are admitted. */
     readonly mailCandidateReadOnly?: true;
   };
@@ -101,6 +103,9 @@ export function createApp(options: CustomerWorkOsV2AppOptions = {}): FastifyInst
     || machineBinding.readOnly || machineBinding.mailAccountMasterRead || machineBinding.mailCandidateReadOnly)) {
     throw new Error("[CWOS_V2_MAIL_CANDIDATE_BINDING_INVALID] candidate writer requires a separate create-only service binding");
   }
+  if (machineBinding?.mailSenderAccounts && !machineBinding.mailCandidateCreateOnly) {
+    throw new Error("[CWOS_V2_MAIL_SENDER_ACCOUNTS_INVALID] sender accounts require the candidate writer binding");
+  }
   if (machineBinding?.mailCandidateReadOnly && (machineBinding.kind !== "service" || !machineBinding.readOnly
     || machineBinding.mailAccountMasterRead || machineBinding.mailCandidateCreateOnly)) {
     throw new Error("[CWOS_V2_CANDIDATE_READER_BINDING_INVALID] candidate reader requires a separate read-only service binding");
@@ -141,6 +146,7 @@ export function createApp(options: CustomerWorkOsV2AppOptions = {}): FastifyInst
         const ownCandidate = request.method === "GET" && path !== undefined
           && /^\/api\/cwos\/v2\/mail-candidates\/mail-candidate-[a-f0-9]{64}$/.test(path);
         if ((request.method === "POST" && path === "/api/cwos/v2/mail-candidates")
+          || (request.method === "POST" && path === "/api/cwos/v2/mail-candidates/auto-link" && machineBinding.mailSenderAccounts)
           || (request.method === "GET" && path === "/health")
           || ownCandidate) return;
         return reply.status(403).send({ error: "MAIL_CANDIDATE_CREATE_ONLY" });
@@ -180,6 +186,7 @@ export function createApp(options: CustomerWorkOsV2AppOptions = {}): FastifyInst
       ...(actorBinding ? { actorBinding } : {}),
       ...(operatorStepUp ? { operatorStepUp } : {}),
       ...(machineBinding?.mailCandidateCreateOnly ? { mailCandidateWriter: true } : {}),
+      ...(machineBinding?.mailSenderAccounts ? { mailSenderAccounts: machineBinding.mailSenderAccounts } : {}),
       ...(machineBinding?.mailCandidateReadOnly ? { mailCandidateReader: true } : {}),
       ...(options.customerWorkOsV2NormalizedProjectionPool
         ? { normalizedProjectionPool: options.customerWorkOsV2NormalizedProjectionPool } : {}),

@@ -368,6 +368,11 @@ export function executeV2Command(
         ...(typeof input.evidenceUrl === "string" ? { evidenceUrl: input.evidenceUrl } : {}),
       }, actor, now);
     }
+    case "mail.candidate.autoLink":
+      return platform.inbox.autoLinkMailCandidate({
+        id: str(input, "id"), workspaceId: actor.workspaceId, candidateId: str(input, "candidateId"),
+        accountId: str(input, "accountId"), senderDomain: str(input, "senderDomain"),
+      }, actor, now);
     case "mail.candidate.review": {
       assertStepUpHuman(actor);
       const outcome = str(input, "outcome");

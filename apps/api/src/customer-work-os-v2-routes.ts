@@ -42,6 +42,8 @@ export interface CustomerWorkOsV2RouteOptions {
   normalizedProjectionPool?: V2PgQueryable;
   readonly mailCandidateWriter?: true;
   readonly mailCandidateReader?: true;
+  /** Owner-approved sender domain to account id. The writer names a domain; only this map chooses the account. */
+  readonly mailSenderAccounts?: ReadonlyMap<string, string>;
 }
 
 const mailCandidateRequestSchema = z.object({
@@ -60,6 +62,12 @@ const mailCandidateRequestSchema = z.object({
     const parsed = new URL(value);
     return (parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.username && !parsed.password;
   }).optional(),
+}).strict();
+
+const autoLinkRequestSchema = z.object({
+  expectedVersion: z.number().int().nonnegative(),
+  candidateId: z.string().regex(/^mail-candidate-[a-f0-9]{64}$/),
+  senderDomain: z.string().trim().toLowerCase().min(3).max(253),
 }).strict();
 
 const reviewRequestSchema = z.discriminatedUnion("action", [
@@ -292,6 +300,7 @@ function status(error: CustomerWorkOsV2Error): number {
       "ACTOR_BINDING_MISMATCH",
       "UNTRUSTED_STEP_UP",
       "MAIL_CANDIDATE_WRITER_REQUIRED",
+      "MAIL_SENDER_DOMAIN_NOT_ADMITTED",
     ].includes(error.code)
   ) {
     return 403;
@@ -528,6 +537,33 @@ export function registerCustomerWorkOsV2Routes(
         return sendKnownError(reply, error);
       }
     });
+    const senderAccounts = options.mailSenderAccounts;
+    if (senderAccounts) {
+      app.post("/api/cwos/v2/mail-candidates/auto-link", async (request, reply) => {
+        try {
+          const authenticatedActor = actor(request, options.actorBinding);
+          const parsed = autoLinkRequestSchema.safeParse(request.body);
+          if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid Mail candidate auto-link request");
+          const { candidateId, senderDomain, expectedVersion } = parsed.data;
+          const accountId = senderAccounts.get(senderDomain);
+          if (!accountId) throw new CustomerWorkOsV2Error("MAIL_SENDER_DOMAIN_NOT_ADMITTED", "sender domain has no approved account");
+          const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
+          if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "workspace-scoped accounts require PostgreSQL");
+          const account = await pool.withWorkspaceScope(authenticatedActor.workspaceId, async db => (await db.query<{ id: string }>(
+            // to_jsonb: databases built from the migrations alone have no archived_at column.
+            "SELECT id FROM cwos_accounts account WHERE workspace_id=$1::uuid AND id=$2 AND to_jsonb(account)->>'archived_at' IS NULL", [authenticatedActor.workspaceId, accountId],
+          )).rows[0]);
+          if (!account) throw new CustomerWorkOsV2Error("ACCOUNT_NOT_FOUND", "account is not available in this workspace");
+          const result = await runtime.command({
+            workspaceId: authenticatedActor.workspaceId, actor: authenticatedActor, expectedVersion,
+            idempotencyKey: header(request, "idempotency-key"), command: "mail.candidate.autoLink",
+            payload: { id: `mail-review-auto-${v2Hash({ workspaceId: authenticatedActor.workspaceId, candidateId })}`,
+              candidateId, accountId: account.id, senderDomain },
+          });
+          return reply.status(200).send({ review: result.result, runtimeVersion: result.envelope.version });
+        } catch (error) { return sendKnownError(reply, error); }
+      });
+    }
     app.get("/api/cwos/v2/mail-candidates/:id", async (request, reply) => {
       try {
         const authenticatedActor = actor(request, options.actorBinding);
@@ -814,7 +850,7 @@ export function registerCustomerWorkOsV2Routes(
         );
       }
       const commandName = command.trim();
-      if (commandName.startsWith("mail.candidate.review") || commandName === "w05.contractDraft") {
+      if (commandName.startsWith("mail.candidate.review") || commandName === "mail.candidate.autoLink" || commandName === "w05.contractDraft") {
         throw new CustomerWorkOsV2Error("TRUSTED_REVIEW_ROUTE_REQUIRED", "candidate reviews must use the trusted review route");
       }
       const idempotencyKey = header(request, "idempotency-key");

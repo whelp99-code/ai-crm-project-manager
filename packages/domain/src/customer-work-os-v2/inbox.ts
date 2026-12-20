@@ -95,6 +95,19 @@ export class UnifiedInboxService {
     if (this.mailCandidateReviews.has(item.id)) throw new CustomerWorkOsV2Error("INVALID_STATE", "review id already exists");
     this.mailCandidateReviews.set(item.id, item); return copy(item);
   }
+  /** Service-side LINK for a candidate nobody has reviewed yet. An owner's undo stays in the history, so it is never linked again. */
+  autoLinkMailCandidate(input: { id: string; workspaceId: string; candidateId: string; accountId: string; senderDomain: string }, actor: V2Actor, reviewedAt: string): MailCandidateReview {
+    assertWorkspace(actor.workspaceId, input.workspaceId);
+    const candidate = this.getMailCandidate(input.workspaceId, input.candidateId);
+    if (actor.kind !== "service" || candidate.createdByPrincipalId !== actor.principalId) {
+      throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_WRITER_REQUIRED", "only the service that created the candidate may link it automatically");
+    }
+    if ([...this.mailCandidateReviews.values()].some(item => item.candidateId === candidate.id)) {
+      throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_ALREADY_REVIEWED", "mail candidate already has a review");
+    }
+    const item: MailCandidateReview = { id: required(input.id, "review.id"), workspaceId: input.workspaceId, candidateId: candidate.id, outcome: "LINKED", accountId: required(input.accountId, "accountId"), companyName: null, reason: `SENDER_DOMAIN:${required(input.senderDomain, "senderDomain")}`, reviewedByPrincipalId: actor.principalId, reviewedAt: required(reviewedAt, "reviewedAt"), undoOf: null, version: 1 };
+    this.mailCandidateReviews.set(item.id, item); return copy(item);
+  }
   undoMailCandidateReview(input: { id: string; workspaceId: string; candidateId: string; reviewId: string }, actor: V2Actor, reviewedAt: string): MailCandidateReview {
     assertStepUp(actor); assertWorkspace(actor.workspaceId, input.workspaceId);
     const candidate = this.getMailCandidate(input.workspaceId, input.candidateId);

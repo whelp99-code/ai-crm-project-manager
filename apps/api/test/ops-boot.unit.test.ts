@@ -90,6 +90,20 @@ describe("operating boot configuration", () => {
       .toThrow(/WRITER_KEY_TOO_SHORT/);
   });
 
+  it("reads approved sender accounts only from a valid private file", () => {
+    const env = { ...baseEnv(), CWOS_V2_MAIL_READER_PRINCIPAL_ID: "", CWOS_V2_MAIL_READER_KEY_FILE: "",
+      CORE5_API_MODE: "mail-candidate-writer", CORE5_API_PORT: "44321",
+      CWOS_V2_MAIL_CANDIDATE_WRITER_PRINCIPAL_ID: "candidate-writer",
+      CWOS_V2_MAIL_CANDIDATE_WRITER_KEY_FILE: privateFile("writer.key", "w".repeat(40)) };
+    const accounts = (contents: string) => parseOperatingConfig({ ...env,
+      CWOS_V2_MAIL_CANDIDATE_WRITER_SENDER_ACCOUNTS_FILE: privateFile("accounts.json", contents) }).mailSenderAccounts;
+    expect(parseOperatingConfig(env).mailSenderAccounts).toBeUndefined();
+    expect(accounts('{"acme.test":"acct-acme"}')).toEqual(new Map([["acme.test", "acct-acme"]]));
+    for (const invalid of ["{}", "[]", "not json", '{"ACME.test":"a"}', '{"acme":"a"}', '{"acme.test":""}', '{"acme.test":1}']) {
+      expect(() => accounts(invalid)).toThrow(/SENDER_ACCOUNTS_INVALID/);
+    }
+  });
+
   it("refuses query parameters that override the declared driver role", () => {
     expect(() => parseOperatingConfig({
       ...baseEnv(), DATABASE_URL: "postgres://runtime_api@localhost/owned_fixture?user=admin",
