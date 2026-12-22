@@ -107,7 +107,7 @@ async function denial(upstream: Response): Promise<Response> {
   return result;
 }
 
-/** Both factors are verified by the existing atomic API gate, never by the UI. */
+/** Credentials are verified by the existing atomic API gate, never by the UI. */
 export async function submitSelfEntry(request: Request,
   configuration: SelfEntryConfiguration = selfEntryConfiguration(),
   transport: typeof fetch = fetch,
@@ -120,16 +120,17 @@ export async function submitSelfEntry(request: Request,
   }
   let body: unknown;
   try { body = await request.json(); } catch { return response(400, { error: "INPUT_INVALID" }); }
-  if (body === null || typeof body !== "object" || !("password" in body) || !("totp" in body)
+  if (body === null || typeof body !== "object" || !("password" in body)
     || typeof body.password !== "string" || body.password.length < 1 || body.password.length > 200
-    || typeof body.totp !== "string" || !/^\d{6}$/.test(body.totp)
-    || Object.keys(body).some(key => !["password", "totp"].includes(key))) {
+    || Object.keys(body).length !== 2
+    || !("totp" in body && typeof body.totp === "string" && /^\d{6}$/.test(body.totp)
+      || "email" in body && typeof body.email === "string" && body.email.length > 0 && body.email.length <= 254)) {
     return response(400, { error: "INPUT_INVALID" });
   }
   try {
     const upstream = await transport(`${config.apiOrigin}/api/cwos/v2/operator-step-up`, {
       method: "POST", headers: { ...headers(config), ...await trustedClientHeaders(request, config), "content-type": "application/json" },
-      body: JSON.stringify({ password: body.password, totp: body.totp }),
+      body: JSON.stringify(body),
       redirect: "error", signal: AbortSignal.timeout(10_000), cache: "no-store",
     });
     if (upstream.status !== 200) return denial(upstream);

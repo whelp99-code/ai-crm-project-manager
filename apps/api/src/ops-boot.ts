@@ -8,6 +8,7 @@ import { OperatorStepUpService } from "./operator-step-up.js";
 import { registerReadonlyListRoutes } from "./readonly-list-routes.js";
 
 export interface OperatingEnv {
+  readonly CWOS_V2_OPERATOR_LOGIN_EMAIL?: string;
   readonly CORE5_API_MODE?: string;
   readonly DATABASE_URL?: string;
   readonly ADMIN_DATABASE_URL?: string;
@@ -45,6 +46,7 @@ export interface OperatingConfig {
   readonly principalId: string;
   readonly authStatePath?: string;
   readonly viewer?: { readonly principalId: string; readonly authStatePath: string };
+  readonly loginEmail?: string;
   readonly sessionSecret?: string;
   readonly proxySecret?: string;
   readonly mailAccountMasterRead?: true;
@@ -203,6 +205,7 @@ export function parseOperatingConfig(env: OperatingEnv = process.env): Operating
       authStatePath,
       ...(viewer ? { viewer } : {}),
       ...(proxySecret ? { proxySecret } : {}),
+      ...(env.CWOS_V2_OPERATOR_LOGIN_EMAIL !== undefined ? { loginEmail: env.CWOS_V2_OPERATOR_LOGIN_EMAIL } : {}),
       sessionSecret,
     };
   }
@@ -282,6 +285,7 @@ export function createOperatingApp(
         customerWorkOsV2OperatorStepUp: new OperatorStepUpService({
         workspaceId: config.workspaceId,
         principalId: config.principalId,
+        ...(config.loginEmail !== undefined ? { loginEmail: config.loginEmail } : {}),
         sessionSecret: config.sessionSecret ?? "",
         ...(config.proxySecret ? { proxySecret: config.proxySecret } : {}),
         store: seams.store ?? new FileOperatorAuthStore(config.authStatePath ?? ""),

@@ -22,13 +22,14 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function fixture() {
+async function fixture(loginEmail?: string) {
   let now = 59_000;
   let record: OperatorAuthRecord = {
     generation: 1, enrolled: true, totpPending: false, passwordHash,
     totpSecret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
   };
   const auth = new OperatorStepUpService({
+    ...(loginEmail ? { loginEmail } : {}),
     workspaceId, principalId, sessionSecret: "synthetic-web-session-secret-at-least-32-characters",
     store: { read: () => structuredClone(record), write: next => { record = structuredClone(next); } },
     now: () => now, cookieSecure: false,
@@ -53,11 +54,43 @@ async function fixture() {
     method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(factors),
   });
   const cookieOf = (response: Response) => response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
-  return { config, request, cookieOf, app, advance: () => { now += 30_000; },
+  return { config, request, cookieOf, app, auth, advance: () => { now += 30_000; },
     state: () => structuredClone(record) };
 }
 
 describe("CRM-owned web authentication against the real API", () => {
+  it("requires configured email and password and throttles before issuing a review session", async () => {
+    const email = "review@example.test";
+    const disabled = await fixture();
+    expect((await submitSelfEntry(disabled.request({ email, password }), disabled.config)).status).toBe(401);
+    const f = await fixture(email);
+    const login = (id = email, value = password) =>
+      submitSelfEntry(f.request({ email: id, password: value }), f.config);
+    expect((await login("other@example.test")).status).toBe(401);
+    // The API masks cooldowns as ordinary authentication failures.
+    expect((await login()).status).toBe(401);
+    expect(f.state().rate?.failures).toBe(1);
+    f.advance();
+    expect((await login(email, "wrong")).status).toBe(401);
+    expect(f.state().generation).toBe(1);
+    f.advance();
+    const session = await login();
+    expect(session.status).toBe(200);
+    const cookieHeader = f.cookieOf(session);
+    expect(await (await verifySelfEntry(cookieHeader, f.config)).json()).toEqual({ authenticated: true, role: "viewer" });
+    const input = { cookieHeader, csrfHeader: undefined };
+    expect(() => f.auth.authorize({ ...input, method: "POST" })).toThrow("VIEWER_WRITE_FORBIDDEN");
+    expect(() => f.auth.logout(input)).toThrow("OPERATOR_CSRF");
+    const details = await sessionDetails(new Request(webOrigin + "/api/self-entry", { headers: { cookie: cookieHeader } }));
+    const { csrf } = await details.json() as { csrf: string };
+    f.auth.logout({ cookieHeader, csrfHeader: csrf });
+    expect((await verifySelfEntry(cookieHeader, f.config)).status).toBe(401);
+    const expiring = f.cookieOf(await login());
+    expect((await verifySelfEntry(expiring, f.config)).status).toBe(200);
+    for (let i = 0; i < 10; i++) f.advance();
+    expect((await verifySelfEntry(expiring, f.config)).status).toBe(401);
+  });
+
   it("admits a new HttpOnly session to protected CRM pages and returns no credentials", async () => {
     const f = await fixture();
     const login = await submitSelfEntry(f.request({ password, totp: "287082" }), f.config);

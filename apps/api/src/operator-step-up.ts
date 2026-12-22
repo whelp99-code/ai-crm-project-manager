@@ -11,7 +11,12 @@ const credentialsSchema = z.object({
   password: z.string().min(1).max(200),
   totp: z.string().regex(/^\d{6}$/),
 }).strict();
+const emailCredentials = z.object({
+  email: z.string().trim().max(254).email(),
+  password: z.string().min(1).max(200),
+}).strict();
 const proofSchema = z.object({
+  emailLogin: z.literal(true).optional(),
   role: z.enum(["owner", "viewer"]),
   workspaceId: z.string().min(1), principalId: z.string().min(1),
   generation: z.number().int().positive(), authenticatedAt: z.number().finite(),
@@ -34,6 +39,7 @@ export class OperatorStepUpService {
   constructor(private readonly options: {
     readonly workspaceId: string;
     readonly principalId: string;
+    readonly loginEmail?: string;
     readonly sessionSecret: string;
     readonly proxySecret?: string;
     readonly store: OperatorAuthStore;
@@ -44,6 +50,9 @@ export class OperatorStepUpService {
   }) {
     if (!options.workspaceId.trim() || !options.principalId.trim() || options.sessionSecret.length < 32) {
       throw new Error("[OPERATOR_AUTH_CONFIG_REQUIRED] admitted human scope and private session secret required");
+    }
+    if (options.loginEmail !== undefined && !emailCredentials.shape.email.safeParse(options.loginEmail).success) {
+      throw new Error("[OPERATOR_LOGIN_EMAIL_INVALID]");
     }
     this.workspaceId = options.workspaceId.trim();
     this.principalId = options.principalId.trim();
@@ -70,7 +79,7 @@ export class OperatorStepUpService {
       && typeof token === "string" && equalAuthValue(token, expected) ? address : "unknown";
   }
 
-  /** Resolve the configured enrollment from both factors; penalties never gate valid factors. */
+  /** OTP remains available during email login cooldown. */
   authenticate(input: unknown, ip: string): { cookie: string; csrf: string; expiresAt: string } {
     const now = this.now();
     const parsedInput = credentialsSchema.safeParse(input);
@@ -107,21 +116,29 @@ export class OperatorStepUpService {
       } });
       throw new OperatorStepUpError(code, 401, delay(accountHits.length + 1));
     };
-    const parsed = credentialsSchema.safeParse(input);
-    if (!parsed.success) return fail("OPERATOR_UNAUTHENTICATED");
-    // A random OTP costs only HMAC, including retries during a client penalty.
-    const step = acceptedOperatorTotpStep(record.totpSecret, parsed.data.totp, now);
-    if (step === undefined) return fail("OPERATOR_UNAUTHENTICATED");
-    if (record.lastTotpStep !== undefined && step <= record.lastTotpStep) return fail("OPERATOR_TOTP_REPLAY");
-    if (!verifyOperatorPassword(parsed.data.password, record.passwordHash)) return fail("OPERATOR_UNAUTHENTICATED");
+    let step = record.lastTotpStep;
+    if (parsedInput.success) {
+      step = acceptedOperatorTotpStep(record.totpSecret, parsedInput.data.totp, now);
+      if (step === undefined) return fail("OPERATOR_UNAUTHENTICATED");
+      if (record.lastTotpStep !== undefined && step <= record.lastTotpStep) return fail("OPERATOR_TOTP_REPLAY");
+      if (!verifyOperatorPassword(parsedInput.data.password, record.passwordHash)) return fail("OPERATOR_UNAUTHENTICATED");
+    } else {
+      const login = emailCredentials.safeParse(input);
+      if (!login.success || !this.options.loginEmail) return fail("OPERATOR_UNAUTHENTICATED");
+      if (rate.lockoutUntil > now) throw new OperatorStepUpError("OPERATOR_RATE_LIMITED", 429, rate.lockoutUntil - now);
+      const validPassword = verifyOperatorPassword(login.data.password, record.passwordHash);
+      if (!validPassword || login.data.email.toLowerCase() !== this.options.loginEmail.trim().toLowerCase()) {
+        return fail("OPERATOR_UNAUTHENTICATED");
+      }
+    }
     const generation = record.generation + 1;
     delete perIp[ip];
-    store.write({ ...record, generation, lastTotpStep: step,
+    store.write({ ...record, generation, ...(step !== undefined ? { lastTotpStep: step } : {}),
       rate: { lockoutUntil: 0, failures: 0, globalHits: [], perIp } });
     const expiresAt = now + this.ttlMs;
-    const proof = { workspaceId: this.workspaceId,
+    const proof = { ...(!parsedInput.success ? { emailLogin: true } : {}), workspaceId: this.workspaceId,
       principalId: isViewer && viewer ? viewer.principalId : this.principalId,
-      role: isViewer ? "viewer" : "owner",
+      role: isViewer || !parsedInput.success ? "viewer" : "owner",
       generation, authenticatedAt: now, expiresAt, csrf: randomBytes(24).toString("base64url") };
     const encoded = Buffer.from(JSON.stringify(proof)).toString("base64url");
     const token = "v1." + encoded + "." + operatorProofSignature(encoded, this.options.sessionSecret);
@@ -133,7 +150,7 @@ export class OperatorStepUpService {
   logout(input: { cookieHeader: string | undefined; csrfHeader: string | undefined }): string {
     const proof = this.verify(input.cookieHeader);
     this.checkCsrf(input.csrfHeader, proof.csrf);
-    const store = this.storeFor(proof.role);
+    const store = this.storeFor(proof);
     const record = store.read();
     store.write({ ...record, generation: record.generation + 1 });
     return COOKIE + "=; Path=/api/cwos/v2; HttpOnly; SameSite=Strict; Max-Age=0"
@@ -157,8 +174,9 @@ export class OperatorStepUpService {
     return this.verify(cookieHeader).role;
   }
 
-  private storeFor(role: "owner" | "viewer"): OperatorAuthStore {
-    if (role === "owner") return this.options.store;
+  private storeFor(proof: z.infer<typeof proofSchema>): OperatorAuthStore {
+    // Email review sessions share the operator enrollment and revocation counter.
+    if (proof.emailLogin || proof.role === "owner") return this.options.store;
     if (!this.options.viewer) throw new OperatorStepUpError("OPERATOR_PROOF_SCOPE", 403);
     return this.options.viewer.store;
   }
@@ -188,14 +206,17 @@ export class OperatorStepUpService {
     const parsed = proofSchema.safeParse(raw);
     if (!parsed.success) throw new OperatorStepUpError("OPERATOR_PROOF_INVALID", 401);
     const proof = parsed.data;
-    const principal = proof.role === "owner" ? this.principalId : this.options.viewer?.principalId;
+    if (proof.emailLogin && (!this.options.loginEmail || proof.role !== "viewer")) {
+      throw new OperatorStepUpError("OPERATOR_PROOF_SCOPE", 403);
+    }
+    const principal = proof.emailLogin || proof.role === "owner" ? this.principalId : this.options.viewer?.principalId;
     if (proof.workspaceId !== this.workspaceId || proof.principalId !== principal) {
       throw new OperatorStepUpError("OPERATOR_PROOF_SCOPE", 403);
     }
     const now = this.now();
     if (proof.authenticatedAt > now || proof.expiresAt <= now
       || proof.expiresAt - proof.authenticatedAt > this.ttlMs
-      || proof.generation !== this.storeFor(proof.role).read().generation) {
+      || proof.generation !== this.storeFor(proof).read().generation) {
       throw new OperatorStepUpError("OPERATOR_PROOF_EXPIRED", 401);
     }
     return proof;
