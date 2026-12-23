@@ -8,6 +8,7 @@ if [[ ${1:-} == --help ]]; then
     'CRM_WEB_ORIGIN=https://<approved-origin> CRM_REVIEW_WEB_ORIGIN=https://<approved-review-origin>' \
     'OPERATOR_AUTH_API_BASE_URL=https://<approved-private-identity-origin>' \
     'CWOS_V2_OPERATOR_AUTH_STATE_PATH=<new owner-enrolled bcrypt state>' \
+    'CRM #93 only: CRM_LOGIN_ID_FILE=<private login policy> CRM_DECISION_NUMBER=93 (existing native deployment)' \
     'Optional: CRM_OWNER_RECOMMENDATION_TS CRM_DECISION_NUMBER CRM_OWNER_APPROVAL_CONFIG CRM_REPO_ROOT CRM_STATE_ROOT CRM_UNIT_ROOT CRM_APP_ENV CRM_HUMAN_ENV' \
     'CRM_NODE_BIN CRM_PNPM_BIN CRM_BUILD_SLOT CRM_PG_IMAGE CRM_LEGACY_REVIEW_ROOT CRM_PROC_ROOT'
   exit 0
@@ -31,6 +32,10 @@ if [[ ! -f $approval_verifier || ! -r $approval_verifier ]] || ! (
     parse_deploy_flags ${flag_args[@]+"${flag_args[@]}"}
   fi
   decision_number=${CRM_DECISION_NUMBER:-12}
+  if [[ -n ${CRM_LOGIN_ID_FILE:-} && $decision_number != 93 ]]; then
+    echo OWNER_APPROVAL_NUMBER_INVALID >&2
+    exit 2
+  fi
   require_owner_approval
 ); then
   printf '%s\n' 'CRM_DEPLOY_REFUSED_OR_FAILED stage=prerequisites reason=operator_approval_required' >&2
@@ -67,7 +72,8 @@ import { join, dirname, basename } from "node:path";
 import { parseEnv } from "node:util";
 
 const target = process.env.CRM_TARGET_SHA;
-const baseline = "e91bb512a2783918fd0c8b84c9e91660df348d96";
+const loginPolicy = process.env.CRM_LOGIN_ID_FILE;
+const baseline = loginPolicy ? "bf7640d217ff7170dbc132af88eacc4a3dac0125" : "e91bb512a2783918fd0c8b84c9e91660df348d96";
 const masterPin = "1cf5388202c01ce6ddaf2796cbefc10c47e0e4bf";
 const home = process.env.HOME;
 const root = process.env.CRM_STATE_ROOT || join(home, ".local/share/core5");
@@ -83,16 +89,17 @@ const legacyReview = process.env.CRM_LEGACY_REVIEW_ROOT || join(home, "orca/proj
 const release = join(root, `app-${target.slice(0, 8)}`);
 const reviewEntry = join(release, "apps/web/node_modules/next/dist/bin/next");
 const reviewCommand = [node, reviewEntry, "start", "-H", "127.0.0.1", "-p", "4174"];
-const oldRelease = join(root, "app-e91bb512");
-const apiDropin = join(units, "core5-api.service.d/90-crm-release.conf");
-const webDropin = join(units, "core5-web.service.d/90-crm-release.conf");
-const reviewDropin = join(units, "core5-review-ui.service.d/92-crm-release.conf");
+const oldRelease = join(root, `app-${baseline.slice(0, 8)}`);
+const overlay = "999-core5-release-align.conf";
+const apiDropin = join(units, "core5-api.service.d", loginPolicy ? overlay : "90-crm-release.conf");
+const webDropin = join(units, "core5-web.service.d", loginPolicy ? overlay : "90-crm-release.conf");
+const reviewDropin = join(units, "core5-review-ui.service.d", loginPolicy ? overlay : "92-crm-release.conf");
 const reviewMigrate = join(units, "core5-review-ui.service.d/91-migrate.conf");
 const services = ["core5-api", "core5-web", "core5-review-ui"];
 const snapshots = [
   { name: "api90", path: apiDropin, required: true },
   { name: "web90", path: webDropin, required: true },
-  { name: "review92", path: reviewDropin, required: false },
+  { name: "review92", path: reviewDropin, required: Boolean(loginPolicy) },
 ];
 const releaseContracts = {
   target: { pages: ["http://127.0.0.1:4313/login", "http://127.0.0.1:4174/login"], nativeAuth: true },
@@ -104,6 +111,12 @@ let backupDir, scratch, startupTimer, migrateHash, previousReviewExecution, rest
 const watchers = [];
 const previousEnvironment = new Map();
 const databaseNames = ["DATABASE_URL", "ADMIN_DATABASE_URL", "WORKSPACE_ID", "CWOS_V2_OPERATOR_WORKSPACE_ID"];
+
+// WorkingDirectory= takes an absolute path, not an ExecStart-style quoted argument.
+function unitPath(path) {
+  if (!/^\/[a-zA-Z0-9_./+-]+$/.test(path)) throw new Error("path_whitespace_rejected");
+  return path;
+}
 let previousDatabase;
 let interruptedSignal, rollingBack = false;
 const children = new Map();
@@ -344,6 +357,19 @@ function databaseIdentity(environment) {
 
 async function verifyRuntime(environments, directories, execution, contract, expectedDatabase) {
   await requireHttpReady(contract);
+  if (loginPolicy) {
+    const health = await httpResult("http://127.0.0.1:4312/health");
+    if (health.status !== "200" || JSON.parse(health.body).releaseSha !== environments[0].CORE5_RELEASE_SHA) {
+      throw new Error("runtime_environment_mismatch");
+    }
+    for (const page of contract.pages) {
+      const login = await httpResult(page);
+      if (login.status !== "200" || !login.body.includes('name="password"')
+        || login.body.includes('name="email"') !== (environments[1].CRM_EMAIL_LOGIN === "1")) {
+        throw new Error("web_origin_not_ready");
+      }
+    }
+  }
   if (contract.nativeAuth) {
     for (const [port, index] of [[4313, 1], [4174, 2]]) {
       const allowed = environments[index].CRM_WEB_ORIGIN;
@@ -389,10 +415,10 @@ async function rollback() {
   await command("rollback_reload", "systemctl", ["--user", "daemon-reload"]);
   await command("rollback_restart", "systemctl", ["--user", "restart", "core5-api", "core5-web", "core5-review-ui"]);
   await verifyRuntime([...previousEnvironment.values()],
-    services.map((_, index) => index === 2 ? legacyReview : join(oldRelease, index ? "apps/web" : "apps/api")),
-    previousReviewExecution, releaseContracts.baseline, previousDatabase);
+    services.map((_, index) => index === 2 && !loginPolicy ? legacyReview : join(oldRelease, index ? "apps/web" : "apps/api")),
+    previousReviewExecution, loginPolicy ? releaseContracts.target : releaseContracts.baseline, previousDatabase);
   changed = false;
-  process.stderr.write("CRM_ROLLBACK_OK release=app-e91bb512\n");
+  process.stderr.write(`CRM_ROLLBACK_OK release=app-${baseline.slice(0, 8)}\n`);
 }
 
 async function markRollbackFailed() {
@@ -433,6 +459,30 @@ function watchUnit(unit, pattern) {
     });
   });
   return { spawned, ready };
+}
+
+async function verifyLegacyBaseline() {
+  for (const [index, unit] of ["core5-api", "core5-web"].entries()) {
+    const current = (await command("baseline_unit", "systemctl", ["--user", "show", unit,
+      "--property=WorkingDirectory", "--value"])).toString().trim();
+    if (current !== join(oldRelease, index ? "apps/web" : "apps/api")) throw new Error("baseline_changed");
+    const text = await readFile(index ? webDropin : apiDropin, "utf8");
+    if (!/^WorkingDirectory=.*app-e91bb512\/apps\/(api|web)$/m.test(text)) throw new Error("dropin_changed");
+  }
+  const reviewWd = (await command("review_baseline", "systemctl", ["--user", "show", "core5-review-ui",
+    "--property=WorkingDirectory", "--value"])).toString().trim();
+  const reviewExec = (await command("review_exec", "systemctl", ["--user", "show", "core5-review-ui",
+    "--property=ExecStart", "--value"])).toString();
+  if (reviewWd !== legacyReview || !reviewExec.includes("review-server.mjs")) throw new Error("review_baseline_changed");
+  previousReviewExecution = executionSpec(reviewExec);
+  try {
+    const migrate = await readFile(reviewMigrate);
+    migrateHash = createHash("sha256").update(migrate).digest("hex");
+    const text = migrate.toString("utf8");
+    if (!/^ExecStart=$/m.test(text) || !text.includes("review-server.mjs")) throw new Error("review_baseline_changed");
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
 }
 
 async function main() {
@@ -519,26 +569,36 @@ async function main() {
     if (String(error?.message).startsWith("sql_delta_exit_")) throw new Error("sql_delta_refused");
     throw error;
   }
-  for (const [index, unit] of ["core5-api", "core5-web"].entries()) {
-    const current = (await command("baseline_unit", "systemctl", ["--user", "show", unit,
-      "--property=WorkingDirectory", "--value"])).toString().trim();
-    if (current !== join(oldRelease, index ? "apps/web" : "apps/api")) throw new Error("baseline_changed");
-    const text = await readFile(index ? webDropin : apiDropin, "utf8");
-    if (!/^WorkingDirectory=.*app-e91bb512\/apps\/(api|web)$/m.test(text)) throw new Error("dropin_changed");
-  }
-  const reviewWd = (await command("review_baseline", "systemctl", ["--user", "show", "core5-review-ui",
-    "--property=WorkingDirectory", "--value"])).toString().trim();
-  const reviewExec = (await command("review_exec", "systemctl", ["--user", "show", "core5-review-ui",
-    "--property=ExecStart", "--value"])).toString();
-  if (reviewWd !== legacyReview || !reviewExec.includes("review-server.mjs")) throw new Error("review_baseline_changed");
-  previousReviewExecution = executionSpec(reviewExec);
-  try {
-    const migrate = await readFile(reviewMigrate);
-    migrateHash = createHash("sha256").update(migrate).digest("hex");
-    const text = migrate.toString("utf8");
-    if (!/^ExecStart=$/m.test(text) || !text.includes("review-server.mjs")) throw new Error("review_baseline_changed");
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
+  if (loginPolicy) {
+    if (pendingEnrollment) throw new Error("owner_enrollment_required");
+    const sourceTree = (await command("source_tree", "git", ["-C", repo, "rev-parse", `${target}^{tree}`])).toString().trim();
+    if (sourceTree !== "5c7f2ee86c870050cf6afab6e46d90b1c01124fe") throw new Error("source_pin_mismatch");
+    const policy = parseEnv(await privateText(loginPolicy));
+    const email = policy.CWOS_V2_OPERATOR_LOGIN_EMAIL;
+    if (policy.CRM_EMAIL_LOGIN !== "1" || !email || email.length > 254
+      || !/^[^\s@"\\]+@[^\s@"\\]+\.[^\s@"\\]+$/.test(email)) throw new Error("review_config_missing");
+    const viewer = await runtimeEnvironment("core5-api", ["CWOS_V2_VIEWER_PRINCIPAL_ID", "CWOS_V2_VIEWER_AUTH_STATE_PATH"]);
+    if (!viewer.CWOS_V2_VIEWER_PRINCIPAL_ID || !viewer.CWOS_V2_VIEWER_AUTH_STATE_PATH) throw new Error("review_config_missing");
+    Object.assign(binding, viewer, { CWOS_V2_OPERATOR_LOGIN_EMAIL: email, CRM_EMAIL_LOGIN: "1" });
+    Object.assign(runtimeValues[0], viewer, { CWOS_V2_OPERATOR_LOGIN_EMAIL: email });
+    for (const values of runtimeValues.slice(1)) values.CRM_EMAIL_LOGIN = "1";
+    for (const values of runtimeValues) values.CORE5_RELEASE_SHA = target;
+    for (const [index, unit] of services.entries()) {
+      const cwd = join(oldRelease, index ? "apps/web" : "apps/api");
+      await verifyWorkingDirectory(unit, cwd);
+      await verifyEnvironment(unit, { CORE5_RELEASE_SHA: baseline });
+      const text = await readFile(snapshots[index].path, "utf8");
+      if (!text.split("\n").includes(`WorkingDirectory=${cwd}`)) throw new Error("dropin_changed");
+    }
+    await verifyEnvironment("core5-api", { CWOS_V2_OPERATOR_AUTH_STATE_PATH: authPath });
+    for (const [unit, expectedOrigin] of [["core5-web", origin], ["core5-review-ui", reviewOrigin]]) {
+      await verifyEnvironment(unit, { CRM_WEB_ORIGIN: expectedOrigin, OPERATOR_AUTH_API_BASE_URL: identityOrigin });
+    }
+    previousReviewExecution = `${node}\n${[node, join(oldRelease, "apps/web/node_modules/next/dist/bin/next"),
+      "start", "-H", "127.0.0.1", "-p", "4174"].join(" ")}`;
+    await verifyReviewExecution(previousReviewExecution);
+  } else {
+    await verifyLegacyBaseline();
   }
   const webEnvironment = await runtimeEnvironment("core5-web", ["API_BASE_URL"]);
   if (!webEnvironment.API_BASE_URL) throw new Error("review_config_missing");
@@ -548,6 +608,12 @@ async function main() {
     previousEnvironment.set(unit, await runtimeEnvironment(unit, Object.keys(runtimeValues[index])));
   }
   previousDatabase = databaseIdentity(await runtimeEnvironment("core5-api", databaseNames));
+  if (loginPolicy) {
+    if (JSON.stringify(previousDatabase) !== JSON.stringify(expectedDatabase)) throw new Error("runtime_database_identity_mismatch");
+    await verifyRuntime([...previousEnvironment.values()],
+      services.map((_, i) => join(oldRelease, i ? "apps/web" : "apps/api")),
+      previousReviewExecution, releaseContracts.target, previousDatabase);
+  }
   try { await lstat(release); throw new Error("immutable_release_exists"); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   await mkdir(root, { recursive: true, mode: 0o700 });
@@ -660,11 +726,10 @@ gosu postgres pg_restore -h "$directory" -U "$1" -d postgres --exit-on-error --s
   changed = true;
   const reviewLines = [
     "[Service]",
-    `EnvironmentFile=`,
-    `EnvironmentFile=${JSON.stringify(appEnv)}`,
-    `EnvironmentFile=${JSON.stringify(humanEnv)}`,
-    `EnvironmentFile=${JSON.stringify(runtimeFiles[2])}`,
-    `WorkingDirectory=${JSON.stringify(join(release, "apps/web"))}`,
+    ...(loginPolicy ? [] : [`EnvironmentFile=`, `EnvironmentFile=${unitPath(appEnv)}`,
+      `EnvironmentFile=${unitPath(humanEnv)}`]),
+    `EnvironmentFile=${unitPath(runtimeFiles[2])}`,
+    `WorkingDirectory=${unitPath(join(release, "apps/web"))}`,
     "ExecStart=",
     `ExecStart=${reviewCommand.map(value => JSON.stringify(value)).join(" ")}`,
     "",
@@ -672,10 +737,11 @@ gosu postgres pg_restore -h "$directory" -U "$1" -d postgres --exit-on-error --s
   await mkdir(dirname(reviewDropin), { recursive: true, mode: 0o755 });
   for (const [index, file] of [apiDropin, webDropin].entries()) {
     checkInterrupted();
-    let text = (await readFile(file, "utf8")).replace(/^WorkingDirectory=.*$/m,
-      `WorkingDirectory=${JSON.stringify(join(release, index ? "apps/web" : "apps/api"))}`);
+    const directory = `WorkingDirectory=${unitPath(join(release, index ? "apps/web" : "apps/api"))}`;
+    let text = loginPolicy ? `[Unit]\nDescription=${services[index]} (${target.slice(0, 8)}) on localhost\n[Service]\n${directory}\n`
+      : (await readFile(file, "utf8")).replace(/^WorkingDirectory=.*$/m, directory);
     if (!text.endsWith("\n")) text += "\n";
-    text += `EnvironmentFile=${JSON.stringify(runtimeFiles[index])}\n`;
+    text += `EnvironmentFile=${unitPath(runtimeFiles[index])}\n`;
     await writeDropin(file, text, (await lstat(file)).mode & 0o777);
     checkInterrupted();
   }
@@ -706,7 +772,7 @@ gosu postgres pg_restore -h "$directory" -U "$1" -d postgres --exit-on-error --s
   checkInterrupted();
   changed = false;
   published = true;
-  process.stdout.write(`CRM_REVIEW_UI_LIVE release=app-${target.slice(0, 8)} rollback=app-e91bb512 review=127.0.0.1:4174 backup=${dumpPath}\n`);
+  process.stdout.write(`CRM_REVIEW_UI_LIVE release=app-${target.slice(0, 8)} rollback=app-${baseline.slice(0, 8)} review=127.0.0.1:4174 backup=${dumpPath}\n`);
 }
 
 try {
