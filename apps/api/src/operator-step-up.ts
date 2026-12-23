@@ -11,6 +11,11 @@ const credentialsSchema = z.object({
   password: z.string().min(1).max(200),
   totp: z.string().regex(/^\d{6}$/),
 }).strict();
+const emailId = z.string().max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+const emailCredentials = z.object({
+  email: z.string().min(1).max(254),
+  password: z.string().min(1).max(200),
+}).strict();
 const proofSchema = z.object({
   role: z.enum(["owner", "viewer"]),
   workspaceId: z.string().min(1), principalId: z.string().min(1),
@@ -30,11 +35,13 @@ export class OperatorStepUpService {
   readonly principalId: string;
   private readonly now: () => number;
   private readonly ttlMs: number;
+  private readonly loginEmail: string | undefined;
 
   constructor(private readonly options: {
     readonly workspaceId: string;
     readonly principalId: string;
     readonly sessionSecret: string;
+    readonly loginEmail?: string;
     readonly proxySecret?: string;
     readonly store: OperatorAuthStore;
     readonly viewer?: { readonly principalId: string; readonly store: OperatorAuthStore };
@@ -47,6 +54,10 @@ export class OperatorStepUpService {
     }
     this.workspaceId = options.workspaceId.trim();
     this.principalId = options.principalId.trim();
+    this.loginEmail = options.loginEmail?.trim().toLowerCase();
+    if (this.loginEmail !== undefined && !emailId.safeParse(this.loginEmail).success) {
+      throw new Error("[OPERATOR_LOGIN_EMAIL_INVALID] expected one operator email address");
+    }
     if (options.viewer && (!options.viewer.principalId.trim()
       || options.viewer.principalId.trim() === this.principalId)) {
       throw new Error("[OPERATOR_VIEWER_SCOPE_INVALID] distinct viewer principal required");
@@ -70,15 +81,15 @@ export class OperatorStepUpService {
       && typeof token === "string" && equalAuthValue(token, expected) ? address : "unknown";
   }
 
-  /** Resolve the configured enrollment from both factors; penalties never gate valid factors. */
+  /** Only OTP credentials can resolve a viewer. An ID never selects a principal. */
   authenticate(input: unknown, ip: string): { cookie: string; csrf: string; expiresAt: string } {
     const now = this.now();
-    const parsedInput = credentialsSchema.safeParse(input);
+    const parsed = credentialsSchema.safeParse(input);
     const viewer = this.options.viewer;
-    const viewerRecord = viewer?.store.read();
-    const isViewer = !!viewerRecord && parsedInput.success
-      && acceptedOperatorTotpStep(viewerRecord.totpSecret, parsedInput.data.totp, now) !== undefined
-      && verifyOperatorPassword(parsedInput.data.password, viewerRecord.passwordHash);
+    const viewerRecord = parsed.success ? viewer?.store.read() : undefined;
+    const isViewer = !!viewerRecord && parsed.success
+      && acceptedOperatorTotpStep(viewerRecord.totpSecret, parsed.data.totp, now) !== undefined
+      && verifyOperatorPassword(parsed.data.password, viewerRecord.passwordHash);
     const store = isViewer && viewer ? viewer.store : this.options.store;
     const record = store.read();
     if (!record.enrolled || record.totpPending) throw new OperatorStepUpError("OPERATOR_UNAUTHENTICATED", 401);
@@ -107,16 +118,28 @@ export class OperatorStepUpService {
       } });
       throw new OperatorStepUpError(code, 401, delay(accountHits.length + 1));
     };
-    const parsed = credentialsSchema.safeParse(input);
-    if (!parsed.success) return fail("OPERATOR_UNAUTHENTICATED");
-    // A random OTP costs only HMAC, including retries during a client penalty.
-    const step = acceptedOperatorTotpStep(record.totpSecret, parsed.data.totp, now);
-    if (step === undefined) return fail("OPERATOR_UNAUTHENTICATED");
-    if (record.lastTotpStep !== undefined && step <= record.lastTotpStep) return fail("OPERATOR_TOTP_REPLAY");
-    if (!verifyOperatorPassword(parsed.data.password, record.passwordHash)) return fail("OPERATOR_UNAUTHENTICATED");
+    let step: number | undefined;
+    if (parsed.success) {
+      step = acceptedOperatorTotpStep(record.totpSecret, parsed.data.totp, now);
+      if (step === undefined) return fail("OPERATOR_UNAUTHENTICATED");
+      if (record.lastTotpStep !== undefined && step <= record.lastTotpStep) return fail("OPERATOR_TOTP_REPLAY");
+      if (!verifyOperatorPassword(parsed.data.password, record.passwordHash)) return fail("OPERATOR_UNAUTHENTICATED");
+    } else {
+      const login = emailCredentials.safeParse(input);
+      if (!login.success || !this.loginEmail) return fail("OPERATOR_UNAUTHENTICATED");
+      // Apply the account cooldown before bcrypt, even across client addresses.
+      if (rate.lockoutUntil > now) {
+        throw new OperatorStepUpError("OPERATOR_RATE_LIMITED", 429, rate.lockoutUntil - now);
+      }
+      const matches = verifyOperatorPassword(login.data.password, record.passwordHash);
+      if (!matches || !equalAuthValue(login.data.email.trim().toLowerCase(), this.loginEmail)
+        || (viewer && verifyOperatorPassword(login.data.password, viewer.store.read().passwordHash))) {
+        return fail("OPERATOR_UNAUTHENTICATED");
+      }
+    }
     const generation = record.generation + 1;
     delete perIp[ip];
-    store.write({ ...record, generation, lastTotpStep: step,
+    store.write({ ...record, generation, ...(step !== undefined ? { lastTotpStep: step } : {}),
       rate: { lockoutUntil: 0, failures: 0, globalHits: [], perIp } });
     const expiresAt = now + this.ttlMs;
     const proof = { workspaceId: this.workspaceId,

@@ -1,4 +1,33 @@
-# CRM-owned password and TOTP
+# CRM-owned login
+
+## Optional owner email ID and password
+
+This is an explicit **single-factor** alternative to password plus TOTP.
+The ID is not a second factor. Enabling this permits the same scoped owner
+actions, including mail review undo, with the existing owner's password.
+Only enable it on the approved private ingress. Do not put real IDs or
+passwords in the repository or in public web variables.
+
+- Human API only: set `CWOS_V2_OPERATOR_LOGIN_EMAIL` to the single owner's
+  email in private service configuration. Leave unset for OTP-only access.
+  Empty or malformed configuration prevents human service startup. Machine
+  profiles must not inherit this variable.
+- Web and review UI: `CRM_EMAIL_LOGIN=1` presents email and password together.
+  Without it, the web proxy only accepts the existing OTP flow. Enabling the
+  form alone cannot authorize a login. The configured address is not rendered.
+- The API trims and lowercases the ID, checks the existing owner password,
+  and refuses a password shared with the viewer. No new principal, password,
+  API key or registration path is created. Wrong IDs and passwords have the
+  same denial. Email attempts respect the account cooldown before password
+  verification. A valid password plus fresh OTP remains available separately
+  for the owner and viewer.
+- Both methods rotate the same five-minute session generation. Email login
+  never consumes or clears an OTP counter. To roll back, remove the API
+  setting and web flag and restart the affected services under the deployment
+  approval procedure. Existing sessions expire within five minutes; rotate
+  the signing secret if immediate invalidation is required.
+
+## Default password and TOTP
 
 The admitted human API retains its existing operator proof, scope, CSRF,
 five-minute expiry and generation-based revocation. Password verification now
@@ -31,7 +60,8 @@ Keep the previous release and previous private state together for rollback;
 neither is changed by this task. Never deploy the new reader against a legacy
 record and call it ready.
 
-There is no public password-reset endpoint, default password or OTP bypass.
+There is no public password-reset endpoint, default password or client-selected
+authentication policy. Without the explicit API setting, OTP is mandatory.
 If the owner loses either factor, stop the admitted human composition, prove
 local administrative ownership, enroll a new state at a new private path and
 rotate the session signing secret before restarting. Do not edit rate/replay
@@ -92,7 +122,7 @@ The web server reuses `API_BASE_URL`, `WORKSPACE_ID`, `OPERATOR_PRINCIPAL_ID`
 and its private `AUTH_API_KEY`; set `CRM_WEB_ORIGIN` to the exact browser
 origin. Production origins must be HTTPS, without credentials or URL paths.
 The browser never receives the API key or a caller-selected principal.
-`/login` stages masked password and OTP and submits only to its same-origin
+By default `/login` stages masked password and OTP and submits only to its same-origin
 `/api/self-entry` proxy. Missing configuration fails closed. All web pages and
 non-login web APIs require the existing admitted proof through middleware;
 static framework assets remain public. Successful login rotates the existing

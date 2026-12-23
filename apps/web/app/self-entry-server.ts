@@ -9,6 +9,7 @@ export interface SelfEntryConfig {
   readonly principalId: string;
   readonly apiKey: string;
   readonly localDevelopment: boolean;
+  readonly emailLogin?: boolean;
   readonly proxySecret?: string;
 }
 export type SelfEntryConfiguration =
@@ -37,7 +38,8 @@ export function selfEntryConfiguration(
     return { ready: false };
   }
   return { ready: true, config: {
-    apiOrigin, webOrigin, localDevelopment, workspaceId: source.WORKSPACE_ID ?? "",
+    apiOrigin, webOrigin, localDevelopment, emailLogin: source.CRM_EMAIL_LOGIN === "1",
+    workspaceId: source.WORKSPACE_ID ?? "",
     principalId: source.OPERATOR_PRINCIPAL_ID ?? "", apiKey: source.AUTH_API_KEY ?? "",
     ...(source.CWOS_V2_OPERATOR_PROXY_SECRET ? { proxySecret: source.CWOS_V2_OPERATOR_PROXY_SECRET } : {}),
   } };
@@ -107,7 +109,7 @@ async function denial(upstream: Response): Promise<Response> {
   return result;
 }
 
-/** Both factors are verified by the existing atomic API gate, never by the UI. */
+/** The API owns identity and password verification. Only one login method per request. */
 export async function submitSelfEntry(request: Request,
   configuration: SelfEntryConfiguration = selfEntryConfiguration(),
   transport: typeof fetch = fetch,
@@ -120,16 +122,19 @@ export async function submitSelfEntry(request: Request,
   }
   let body: unknown;
   try { body = await request.json(); } catch { return response(400, { error: "INPUT_INVALID" }); }
-  if (body === null || typeof body !== "object" || !("password" in body) || !("totp" in body)
+  if (body === null || typeof body !== "object" || !("password" in body)
     || typeof body.password !== "string" || body.password.length < 1 || body.password.length > 200
-    || typeof body.totp !== "string" || !/^\d{6}$/.test(body.totp)
-    || Object.keys(body).some(key => !["password", "totp"].includes(key))) {
+    || Object.keys(body).length !== 2) {
     return response(400, { error: "INPUT_INVALID" });
   }
+  const otp = "totp" in body && typeof body.totp === "string" && /^\d{6}$/.test(body.totp);
+  const email = config.emailLogin && "email" in body && typeof body.email === "string"
+    && body.email.length <= 254 && body.email.trim().length > 0;
+  if (!otp && !email) return response(400, { error: "INPUT_INVALID" });
   try {
     const upstream = await transport(`${config.apiOrigin}/api/cwos/v2/operator-step-up`, {
       method: "POST", headers: { ...headers(config), ...await trustedClientHeaders(request, config), "content-type": "application/json" },
-      body: JSON.stringify({ password: body.password, totp: body.totp }),
+      body: JSON.stringify(body),
       redirect: "error", signal: AbortSignal.timeout(10_000), cache: "no-store",
     });
     if (upstream.status !== 200) return denial(upstream);

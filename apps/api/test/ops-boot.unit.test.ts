@@ -167,6 +167,10 @@ describe("operating boot configuration", () => {
       CWOS_V2_OPERATOR_SESSION_SECRET_FILE: sessionPath,
     };
     expect(parseOperatingConfig(env)).toMatchObject({ mode: "human", principalId: "owner" });
+    expect(parseOperatingConfig(env).loginEmail).toBeUndefined();
+    expect(parseOperatingConfig({ ...env, CWOS_V2_OPERATOR_LOGIN_EMAIL: "owner@example.test" }))
+      .toMatchObject({ loginEmail: "owner@example.test", principalId: "owner" });
+    expect(() => parseOperatingConfig({ ...env, CWOS_V2_OPERATOR_LOGIN_EMAIL: " " })).toThrow(/CONFIG_REQUIRED/);
     expect(() => parseOperatingConfig({ ...env, CWOS_V2_OPERATOR_STEP_UP_VERIFIED: "1" })).toThrow(/STEP_UP_ENV_FORBIDDEN/);
   });
 });

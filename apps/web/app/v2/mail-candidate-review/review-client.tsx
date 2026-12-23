@@ -209,7 +209,7 @@ export function MailCandidateReviewClient({ role }: { readonly role: "owner" | "
         <p className="lead">메일 근거를 확인하고 거래처 연결을 결정하세요. 발송·외부 쓰기는 하지 않습니다.</p></header>
       <section className={`panel ${styles.session}`} aria-labelledby="owner-session-title">
         <div><h2 id="owner-session-title">현재 로그인 세션</h2>
-          <p className="meta">CRM 비밀번호·OTP로 확인한 세션을 사용합니다.</p>
+          <p className="meta">세션이 만료되면 CRM에 다시 로그인하세요.</p>
           {expiresAt && <p className="meta">세션 만료 {date(expiresAt)}</p>}</div>
         {role === "owner" && !csrf && <label className={styles.fileLabel}>운영 세션 연결
           <input type="file" accept="application/json,.json" disabled={working} aria-label="운영 세션 증명 파일"

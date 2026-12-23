@@ -34,6 +34,17 @@ masked OTP fields and peer buttons are48px high, with16px form gaps. Staged
 password, OTP, busy, generic denial, lock, expired and unconfigured states use
 the same tokens. Mobile controls use17px and secondary copy15px.
 
+Layout: the optional email form stacks ID, password, sign-in and the alternate
+OTP action in the same card. The server never pre-fills the operator address.
+
+| State | Display and action | Request and exit |
+| --- | --- | --- |
+| Unconfigured | Setup notice, no credentials | None until configured |
+| Ready / expired | Email and password, expiry alert if needed | Submit once or switch to OTP and clear secrets |
+| Pending | Locked controls and progress | One POST, bounded by 10 seconds |
+| Denied / unavailable | Keep ID, clear password, show retry guidance | Edit and resubmit |
+| Admitted | Leave login | Open protected mail review |
+
 ## 6. Motion and interaction
 No decorative animation; retain instant native selection and clear disabled
 pending state. Subtle100ms background transition only, reduced-motion
@@ -49,8 +60,8 @@ announcements and alert errors. No color-only statuses. Disclosure audit
 history, safe HTTP(S) evidence links with noreferrer. Existing shell is
 light-only; user scope requires1440/390 captures, not a theme redesign.
 No dev dependencies or broad audit tooling are added under the explicit
-related-check-only instruction. CRM-owned login collects masked password and
-OTP only for the existing admitted operator gate. Neither value is persisted
+related-check-only instruction. CRM-owned login collects a masked password and
+either an email ID or a masked OTP. Neither password nor OTP is persisted
 in browser storage, rendered in plain text or logged. The existing session
 proof is HttpOnly; validated CSRF is obtained separately for review controls.
 
