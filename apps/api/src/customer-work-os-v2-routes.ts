@@ -18,6 +18,7 @@ import {
   v2Hash,
 } from "./customer-work-os-v2-runtime.js";
 import { readNormalizedBusinessProjection } from "./customer-work-os-v2-normalized-projection.js";
+import { financialItem } from "./customer-work-os-v2-settlements.js";
 import { OperatorStepUpError, type OperatorStepUpService } from "./operator-step-up.js";
 import { contractTermsSchema, renewalDraftRequestSchema } from "./customer-work-os-v2-document-schemas.js";
 
@@ -593,6 +594,28 @@ export function registerCustomerWorkOsV2Routes(
       }
     });
   }
+
+  function financialOperator(request: FastifyRequest) {
+    const owner = actor(request, options.actorBinding, options.operatorStepUp);
+    if (owner.kind !== "human" || !owner.stepUpVerified || !options.operatorStepUp) {
+      throw new CustomerWorkOsV2Error("STEP_UP_REQUIRED", "fresh admitted operator proof is required");
+    }
+    const pool = rawPool ? scopedPool(rawPool) : options.normalizedProjectionPool;
+    if (!pool?.withWorkspaceScope) {
+      throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "financial items require PostgreSQL");
+    }
+    return { owner, scope: pool.withWorkspaceScope.bind(pool) };
+  }
+
+  const itemPath = "/api/cwos/v2/financial-items/:id";
+  app.get<{ Params: { id: string } }>(itemPath, async (request, reply) => {
+    try {
+      const { owner, scope } = financialOperator(request);
+      await runtime.readAuthorized(owner);
+      const item = await scope(owner.workspaceId, db => financialItem(db, owner.workspaceId, request.params.id));
+      return reply.header("cache-control", "no-store").send(item);
+    } catch (error) { return sendKnownError(reply, error); }
+  });
 
   app.get("/api/cwos/v2/mail-candidate-review", async (request, reply) => {
     try {
