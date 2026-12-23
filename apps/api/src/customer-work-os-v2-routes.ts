@@ -18,7 +18,7 @@ import {
   v2Hash,
 } from "./customer-work-os-v2-runtime.js";
 import { readNormalizedBusinessProjection } from "./customer-work-os-v2-normalized-projection.js";
-import { financialItem } from "./customer-work-os-v2-settlements.js";
+import { financialItem, receiptSchema, recordSettlement, undoSchema } from "./customer-work-os-v2-settlements.js";
 import { OperatorStepUpError, type OperatorStepUpService } from "./operator-step-up.js";
 import { contractTermsSchema, renewalDraftRequestSchema } from "./customer-work-os-v2-document-schemas.js";
 
@@ -616,6 +616,19 @@ export function registerCustomerWorkOsV2Routes(
       return reply.header("cache-control", "no-store").send(item);
     } catch (error) { return sendKnownError(reply, error); }
   });
+
+  for (const [suffix, schema] of [["settle", receiptSchema], ["settle/undo", undoSchema]] as const) {
+    app.post<{ Params: { id: string } }>(`${itemPath}/${suffix}`, async (request, reply) => {
+      try {
+        const { owner, scope } = financialOperator(request);
+        const key = header(request, "idempotency-key");
+        const parsed = schema.safeParse(request.body);
+        if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid settlement request");
+        return reply.send(await scope(owner.workspaceId, db =>
+          recordSettlement(db, owner, request.params.id, key, parsed.data)));
+      } catch (error) { return sendKnownError(reply, error); }
+    });
+  }
 
   app.get("/api/cwos/v2/mail-candidate-review", async (request, reply) => {
     try {
