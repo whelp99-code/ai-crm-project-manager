@@ -1,3 +1,4 @@
+import { registeredId, registration } from "./owner-accounts.js";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
@@ -42,7 +43,7 @@ export interface CustomerWorkOsV2RouteOptions {
   normalizedProjectionPool?: V2PgQueryable;
   readonly mailCandidateWriter?: true;
   readonly mailCandidateReader?: true;
-  /** Owner-approved sender domain to account id. The writer names a domain; only this map chooses the account. */
+  /** Owner-approved sender domain to account id. The writer names a domain; file mappings take precedence over owner registrations. */
   readonly mailSenderAccounts?: ReadonlyMap<string, string>;
 }
 
@@ -312,6 +313,7 @@ function status(error: CustomerWorkOsV2Error): number {
       "REPLAYED_APPROVAL",
       "STALE_APPROVAL",
       "CANDIDATE_CONFLICT",
+      "ACCOUNT_CONFLICT",
     ].includes(error.code)
   ) {
     return 409;
@@ -546,13 +548,18 @@ export function registerCustomerWorkOsV2Routes(
           if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid Mail candidate auto-link request");
           const { candidateId, senderDomain, expectedVersion } = parsed.data;
           const accountId = senderAccounts.get(senderDomain);
-          if (!accountId) throw new CustomerWorkOsV2Error("MAIL_SENDER_DOMAIN_NOT_ADMITTED", "sender domain has no approved account");
+
           const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
           if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "workspace-scoped accounts require PostgreSQL");
           const account = await pool.withWorkspaceScope(authenticatedActor.workspaceId, async db => (await db.query<{ id: string }>(
             // to_jsonb: databases built from the migrations alone have no archived_at column.
-            "SELECT id FROM cwos_accounts account WHERE workspace_id=$1::uuid AND id=$2 AND to_jsonb(account)->>'archived_at' IS NULL", [authenticatedActor.workspaceId, accountId],
+            accountId ? "SELECT id FROM cwos_accounts account WHERE workspace_id=$1::uuid AND id=$2 AND to_jsonb(account)->>'archived_at' IS NULL"
+              : `SELECT id FROM cwos_accounts account WHERE workspace_id=$1::uuid AND id=$2 AND status='active'
+                 AND to_jsonb(account)->>'source_ref'=$3 AND to_jsonb(account)->>'archived_at' IS NULL`,
+            accountId ? [authenticatedActor.workspaceId, accountId]
+              : [authenticatedActor.workspaceId, registeredId(authenticatedActor.workspaceId, senderDomain), "owner-mail:" + senderDomain],
           )).rows[0]);
+          if (!account && !accountId) throw new CustomerWorkOsV2Error("MAIL_SENDER_DOMAIN_NOT_ADMITTED", "sender domain has no approved account");
           if (!account) throw new CustomerWorkOsV2Error("ACCOUNT_NOT_FOUND", "account is not available in this workspace");
           const result = await runtime.command({
             workspaceId: authenticatedActor.workspaceId, actor: authenticatedActor, expectedVersion,
@@ -593,6 +600,39 @@ export function registerCustomerWorkOsV2Routes(
       }
     });
   }
+
+  app.route({
+    method: ["GET", "POST"], url: "/api/cwos/v2/owner-accounts",
+    async handler(request, reply) {
+      try {
+        const owner = actor(request, options.actorBinding, options.operatorStepUp);
+        if (owner.kind !== "human" || !owner.stepUpVerified ||
+            options.operatorStepUp?.sessionRole(optionalHeader(request, "cookie")) !== "owner") {
+          throw new CustomerWorkOsV2Error("STEP_UP_REQUIRED", "owner session required");
+        }
+        const { workspaceId } = owner;
+        const current = await runtime.readAuthorized(owner);
+        reply.header("cache-control", "no-store");
+        if (request.method === "POST") {
+          const parsed = registration.safeParse(request.body);
+          if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid name or domain");
+          const result = await runtime.command({
+            actor: owner, workspaceId, expectedVersion: current.version, command: "account.register",
+            idempotencyKey: header(request, "idempotency-key"), payload: parsed.data,
+          });
+          return reply.send({ account: result.result });
+        }
+        const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
+        if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "accounts require PostgreSQL");
+        const accounts = await pool.withWorkspaceScope(workspaceId, async db => (await db.query(
+          `SELECT id,name,CASE WHEN source_ref LIKE 'owner-mail:%' THEN substr(source_ref,12) END AS domain
+           FROM cwos_accounts a WHERE workspace_id=$1 AND to_jsonb(a)->>'archived_at' IS NULL ORDER BY name`, [workspaceId])).rows);
+        return reply.send({ accounts });
+      } catch (error) {
+        return sendKnownError(reply, error);
+      }
+    },
+  });
 
   app.get("/api/cwos/v2/mail-candidate-review", async (request, reply) => {
     try {
@@ -850,7 +890,7 @@ export function registerCustomerWorkOsV2Routes(
         );
       }
       const commandName = command.trim();
-      if (commandName.startsWith("mail.candidate.review") || commandName === "mail.candidate.autoLink" || commandName === "w05.contractDraft") {
+      if (commandName.startsWith("mail.candidate.review") || commandName === "mail.candidate.autoLink" || commandName === "account.register" || commandName === "w05.contractDraft") {
         throw new CustomerWorkOsV2Error("TRUSTED_REVIEW_ROUTE_REQUIRED", "candidate reviews must use the trusted review route");
       }
       const idempotencyKey = header(request, "idempotency-key");

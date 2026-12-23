@@ -1,3 +1,4 @@
+import { viewerWriteDenial } from "../self-entry-server";
 import { NextResponse, type NextRequest } from "next/server";
 
 export const operatorCookie = "cwos_operator_stepup";
@@ -18,7 +19,7 @@ export function isSameOrigin(request: NextRequest): boolean {
 
 export async function ownerReviewRequest(
   request: NextRequest,
-  options: { readonly cookie: string; readonly method: "GET" | "POST"; readonly body?: string; readonly resource?: "document-drafts"; readonly search?: string },
+  options: { readonly cookie: string; readonly method: "GET" | "POST"; readonly body?: string; readonly resource?: "document-drafts" | "owner-accounts"; readonly search?: string },
 ): Promise<Response> {
   const base = process.env.API_BASE_URL;
   const workspace = process.env.WORKSPACE_ID;
@@ -45,4 +46,23 @@ export async function ownerReviewRequest(
   } catch {
     return NextResponse.json({ error: "OWNER_REVIEW_API_UNAVAILABLE" }, { status: 503 });
   }
+}
+
+export async function proxyOwnerReview(request: NextRequest, method: "GET" | "POST", resource?: "owner-accounts") {
+  const denied = method === "POST" ? viewerWriteDenial(request.headers.get("cookie") ?? "") : undefined;
+  if (denied) return denied;
+  if (method === "POST" && !isSameOrigin(request)) {
+    return NextResponse.json({ error: "OWNER_REVIEW_ORIGIN_REQUIRED" }, { status: 403 });
+  }
+  const proof = request.cookies.get(operatorCookie)?.value;
+  if (!proof) return NextResponse.json({ error: "OWNER_SESSION_REQUIRED" }, { status: 401 });
+  const response = await ownerReviewRequest(request, {
+    ...(resource ? { resource } : {}),
+    cookie: `${operatorCookie}=${proof}`, method,
+    ...(method === "POST" ? { body: await request.text() } : {}),
+  });
+  return new NextResponse(await response.text(), {
+    status: response.status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
 }

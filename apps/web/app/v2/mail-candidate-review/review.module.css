@@ -57,3 +57,6 @@
   .current { align-items: flex-start; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) { .review button { transition: none; } }
+.registration { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.registration label { display: grid; min-width: 0; gap: 6px; flex: 1 1 220px; }
+.registration input { min-width: 0; }

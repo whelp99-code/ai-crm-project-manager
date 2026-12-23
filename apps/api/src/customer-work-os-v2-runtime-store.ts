@@ -1,3 +1,4 @@
+import { insertAccount } from "./owner-accounts.js";
 import {
   CustomerWorkOsV2Error,
   CustomerWorkOsV2Platform,
@@ -33,6 +34,7 @@ export class InMemoryCwosV2StateStore implements CwosV2StateStore {
     audit: Omit<V2AuditEvent, "sequence" | "previousEventHash" | "eventHash">,
   ): Promise<V2RuntimeEnvelope> {
     validateAuditInput(workspaceId, audit);
+    if (audit.command === "account.register") throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "registration requires PostgreSQL");
     const current = this.rows.get(workspaceId);
     if ((current?.version ?? 0) !== expectedVersion) {
       throw new CustomerWorkOsV2Error("CONCURRENT_MODIFICATION", "runtime version changed");
@@ -187,6 +189,9 @@ export class PgCwosV2StateStore implements CwosV2StateStore {
         );
       }
 
+      if (audit.command === "account.register") {
+        await insertAccount(db, workspaceId, next.idempotency.at(-1)?.result);
+      }
       await db.query(
         "INSERT INTO cwos_v2_audit_events(workspace_id,sequence,operation_id,principal_id,command,idempotency_key,request_hash,before_state_hash,after_state_hash,result_hash,previous_event_hash,event_hash,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
         [

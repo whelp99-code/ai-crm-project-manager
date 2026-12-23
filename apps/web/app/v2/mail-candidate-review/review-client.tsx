@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AccountRegistration } from "./account-registration";
 import styles from "./review.module.css";
 
 interface Review {
@@ -216,6 +217,7 @@ export function MailCandidateReviewClient({ role }: { readonly role: "owner" | "
             onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void importProof(file); }} />
         </label>}
       </section>
+      {role === "owner" && csrf && <AccountRegistration csrf={csrf} refresh={load} />}
       {error && <p className={styles.error} role="alert">{error}</p>}
       {data && <div className={styles.toolbar}><p className="meta" aria-live="polite">
         {data.candidates.length}개 후보 · {data.workspaceId} · 검토 버전 {data.runtimeVersion}

@@ -1,3 +1,4 @@
+import { registeredId, registration } from "./owner-accounts.js";
 import {
   CustomerWorkOsV2Error,
   CustomerWorkOsV2Platform,
@@ -263,6 +264,11 @@ export function executeV2Command(
 ): unknown {
   const input = record(payload);
   switch (command) {
+    case "account.register": {
+      assertStepUpHuman(actor);
+      const account = registration.parse(input);
+      return { ...account, id: registeredId(actor.workspaceId, account.domain) };
+    }
     case "business.reconcileNormalized":
       return platform.recordNormalizedArchiveReference({
         workspaceId: actor.workspaceId,
