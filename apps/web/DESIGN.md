@@ -73,3 +73,10 @@ Two-column field groups collapse at 680px; BOM lines are editable fieldsets,
 not a horizontally scrolling table. Saved quote and PO previews show exact
 input amounts with source/approval state. Comparison pairs keep field labels
 on both sides when stacked at 390px, and changed values use text plus a wash.
+
+## 10. Account registration
+Reuse the review panels, fields and 44px controls. One panel per new account:
+name, optional mail domain, role checkboxes, register. A link fragment can
+prefill several panels with the owner's memo; roles always start empty so the
+owner chooses them. Success is a polite announcement and removes that panel;
+errors use the shared alert. Viewers see only the registered list.

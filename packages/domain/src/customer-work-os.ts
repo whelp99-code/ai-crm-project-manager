@@ -406,6 +406,10 @@ function required(value: string, field: string): string {
   return normalized;
 }
 
+export function normalizeAccountName(name: string): string {
+  return name.toLocaleLowerCase("ko-KR").replace(/\s+/g, " ");
+}
+
 function parseMoney(value: MoneyKrw, field = "amount"): bigint {
   if (!/^-?\d+$/.test(value)) throw new CustomerWorkOsError("INVALID_MONEY", `${field} must be an integer KRW string`);
   return BigInt(value);
@@ -507,7 +511,7 @@ export class CustomerWorkOsService {
     this.ensureNew(this.accounts, input.id, "account");
     const name = required(input.name, "account.name");
     if (input.kinds.length === 0) throw new CustomerWorkOsError("INVALID_INPUT", "account requires at least one kind");
-    const normalizedName = name.toLocaleLowerCase("ko-KR").replace(/\s+/g, " ");
+    const normalizedName = normalizeAccountName(name);
     const duplicate = [...this.accounts.values()].find(
       (item) => item.workspaceId === input.workspaceId && item.normalizedName === normalizedName,
     );

@@ -124,6 +124,7 @@ jobs:
         run: |
           pnpm --filter @ai-crm/api exec vitest run \
             test/n08-pg-primary.livepg.integration.test.ts \
+            test/customer-work-os-v2-accounts.livepg.integration.test.ts \
             test/n09-notify.livepg.integration.test.ts \
             test/n12-n13-livepg.integration.test.ts \
             test/sor-restart-livepg.integration.test.ts \

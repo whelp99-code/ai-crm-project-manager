@@ -227,7 +227,7 @@ export function MailCandidateReviewClient({ role }: { readonly role: "owner" | "
         <p className="meta">Mail이 후보를 기록하면 이 목록에 표시됩니다.</p></section>}
       <div className="stack">{data?.candidates.map(candidate => <CandidateCard key={candidate.id} candidate={candidate}
         accounts={data.accounts} disabled={working || !csrf} decide={decide} role={role} />)}</div>
-      <p className={`meta ${styles.note}`}>새 거래처 후보 확정은 검토 기록만 남깁니다. 실제 거래처를 자동 생성하지 않습니다.
+      <p className={`meta ${styles.note}`}>새 거래처 후보 확정은 검토 기록만 남깁니다. 실제 등록은 <a href="/v2/accounts">거래처 등록</a>에서 합니다.
         회사·수신 날짜가 미제공이면 원본 메타데이터를 추정하지 않습니다.</p>
     </div>
   );
