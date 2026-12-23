@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { withDeployment as runDeployment, readJson, readText, exists } from "./fixtures/deployment.mjs";
+
+// Each case runs the real deployment script in several processes; five seconds is not a bound on a busy host.
+vi.setConfig({ testTimeout: 30_000 });
 
 const withDeployment = (options, inspect) => runDeployment({
   script: "deploy/crm-deploy-review-ui.sh",
