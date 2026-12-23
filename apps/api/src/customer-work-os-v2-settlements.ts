@@ -81,6 +81,9 @@ function receipt(item: FinancialItem, input: z.infer<typeof receiptSchema>) {
   if (!["BILLED", "PARTIAL", "OVERDUE"].includes(item.lifecycle)) {
     throw new CustomerWorkOsV2Error("NOT_BILLED", "an open billed receivable is required");
   }
+  if (item.lifecycle === "PARTIAL" && BigInt(item.settledAmountKrw) <= 0n) {
+    throw new CustomerWorkOsV2Error("PARTIAL_BALANCE_UNKNOWN", "record the prior received amount before settling an imported partial receivable");
+  }
   const total = BigInt(item.settledAmountKrw) + BigInt(input.amountKrw);
   const gross = BigInt(item.grossAmountKrw);
   if (total > gross) throw new CustomerWorkOsV2Error("AMOUNT_EXCEEDS_OPEN", "amount exceeds open receivable");

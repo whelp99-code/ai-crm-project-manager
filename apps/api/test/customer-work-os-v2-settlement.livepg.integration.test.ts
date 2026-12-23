@@ -56,7 +56,7 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !socket)("owner settlement o
           net_amount_krw,vat_amount_krw,gross_amount_krw,expected_date)
         SELECT $1::text||suffix,$1::uuid,$1::text,$1::text,direction,'contract_revenue',stage,1000,0,1000,current_date
           FROM (VALUES ('','IN','BILLED'),('-planned','IN','PLANNED'),('-out','OUT','INCURRED'),
-            ('-late','IN','OVERDUE')) AS fixture(suffix,direction,stage)`, [workspaceId]);
+            ('-late','IN','OVERDUE'),('-imported-partial','IN','PARTIAL')) AS fixture(suffix,direction,stage)`, [workspaceId]);
       const root = "/api/cwos/v2";
       const base = await app.listen({ host: "127.0.0.1", port: 0 });
       const machine = await service.listen({ host: "127.0.0.1", port: 0 });
@@ -108,6 +108,12 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !socket)("owner settlement o
       await call(settle, "large", { ...body, amountKrw: 1001 }, 400);
       await call(`${item}-planned/settle`, "planned", body, 400);
       await call(`${item}-out/settle`, "out", body, 400);
+      for (const amountKrw of [300, 1000]) {
+        expect(await call(`${item}-imported-partial/settle`, `unknown-prior-${amountKrw}`,
+          { ...body, amountKrw }, 400)).toMatchObject({ error: "PARTIAL_BALANCE_UNKNOWN" });
+      }
+      expect(await call(`${item}-imported-partial`, "", undefined, 200))
+        .toMatchObject({ revision: 1, lifecycle: "PARTIAL", settlements: [] });
       await call(settle, "stale", { ...body, expectedRevision: 2 }, 409);
       async function counts(n: number) {
         const result = await db.query(`SELECT
