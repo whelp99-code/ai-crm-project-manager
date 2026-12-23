@@ -79,4 +79,4 @@ Reuse the review panels, fields and 44px controls. One panel per new account:
 name, optional mail domain, role checkboxes, register. A link fragment can
 prefill several panels with the owner's memo; roles always start empty so the
 owner chooses them. Success is a polite announcement and removes that panel;
-errors use the shared alert. Viewers see only the registered list.
+a refused registration shows its alert inside that panel. Viewers see only the registered list.

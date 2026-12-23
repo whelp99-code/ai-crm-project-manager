@@ -58,8 +58,9 @@ async function readJson(url: string, init?: RequestInit): Promise<{ readonly sta
   return { status: response.status, body };
 }
 
-function AccountForm({ item, disabled, change, register }: {
+function AccountForm({ item, error, disabled, change, register }: {
   readonly item: Draft;
+  readonly error: string | undefined;
   readonly disabled: boolean;
   readonly change: (next: Partial<Draft>) => void;
   readonly register: () => void;
@@ -89,6 +90,7 @@ function AccountForm({ item, disabled, change, register }: {
             kinds: event.target.checked ? [...item.kinds, kind] : item.kinds.filter(value => value !== kind) })} />
           {roles[kind]}</label>)}</div>
       </fieldset>
+      {error && <p className={review.error} role="alert">{error}</p>}
       <button type="submit" className={review.primary}
         disabled={disabled || !item.name.trim() || item.kinds.length === 0}>등록</button>
     </form>
@@ -101,6 +103,7 @@ export function AccountClient({ role }: { readonly role: "owner" | "viewer" }) {
   const [csrf, setCsrf] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [error, setError] = useState("");
+  const [refused, setRefused] = useState<{ readonly id: string; readonly text: string } | null>(null);
   const [done, setDone] = useState("");
   const [working, setWorking] = useState(false);
   const load = useCallback(async () => {
@@ -122,7 +125,7 @@ export function AccountClient({ role }: { readonly role: "owner" | "viewer" }) {
     void connect().catch((failure: unknown) => setError(failure instanceof Error ? failure.message : "연결 실패"));
   }, [load]);
   const register = async (item: Draft) => {
-    setWorking(true); setError(""); setDone("");
+    setWorking(true); setRefused(null); setDone("");
     try {
       const { status, body } = await readJson("/api/cwos/v2/accounts", {
         method: "POST",
@@ -141,8 +144,8 @@ export function AccountClient({ role }: { readonly role: "owner" | "viewer" }) {
       });
       setDone(`${item.name.trim()} 등록을 마쳤습니다.${item.mailDomain.trim()
         ? " 이 도메인의 메일은 다음 자동 연결부터 이 거래처에 연결됩니다." : ""}`);
-      await load();
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "등록 실패"); }
+      await load().catch((failure: unknown) => setError(failure instanceof Error ? failure.message : "목록 연결 실패"));
+    } catch (failure) { setRefused({ id: item.id, text: failure instanceof Error ? failure.message : "등록 실패" }); }
     finally { setWorking(false); }
   };
   return (
@@ -154,6 +157,7 @@ export function AccountClient({ role }: { readonly role: "owner" | "viewer" }) {
       <div aria-live="polite">{done && <p className={styles.done}>{done}</p>}</div>
       <div className="stack">
         {role === "owner" && drafts.map(item => <AccountForm key={item.id} item={item}
+          error={refused?.id === item.id ? refused.text : undefined}
           disabled={working || !csrf} register={() => void register(item)}
           change={next => setDrafts(current => current.map(other => other.id === item.id
             ? { ...other, ...next, key: crypto.randomUUID() } : other))} />)}
