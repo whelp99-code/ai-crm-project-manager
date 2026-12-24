@@ -38,7 +38,7 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
       setBusy(false);
     }
   }
-  return <form className="card form" onSubmit={submit}>
+  return <form className="card form" onSubmit={submit} inert={busy}>
     <div className="field"><label htmlFor="name">프로젝트 이름</label>
       <LineInput id="name" required maxLength={200} defaultValue={project?.name} placeholder="고객사, 제품, 업무 순서로" /></div>
     {accounts && <div className="pair">
