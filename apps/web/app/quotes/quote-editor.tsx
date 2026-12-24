@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { type Quote, type QuoteLine, type Supplier, changesFrom, krw, quotePath, quoteTotals, signedKrw, wonDigits } from "../lib/quote-view";
+import { LineInput } from "../line-input";
 import { sendChange } from "../project-client";
 
 interface Row extends Omit<QuoteLine, "quantity" | "unitPrice"> { readonly key: string; readonly quantity: string; readonly unitPrice: string }
@@ -63,7 +64,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
   return <form className="quote-form" onSubmit={submit}>
     <div className="flow">
       <section className="card"><h2>받는 곳과 조건</h2><div className="flow tight">
-        {!previous && <div className="field"><label htmlFor="title">견적 제목</label><input id="title" name="title" required maxLength={200} defaultValue={title} /></div>}
+        {!previous && <div className="field"><label htmlFor="title">견적 제목</label><LineInput id="title" required maxLength={200} defaultValue={title} /></div>}
         <div className="pair"><div className="field"><label htmlFor="recipient">수신</label><input id="recipient" name="recipient" required maxLength={200} defaultValue={from?.quote.recipient} placeholder="회사 이름과 담당자" /></div>
           <div className="field"><label htmlFor="date">견적일</label><input id="date" name="date" type="date" required defaultValue={previous?.quote.date ?? today} /></div></div>
         <div className="pair"><div className="field"><label htmlFor="validity">유효기간</label><input id="validity" name="validity" required maxLength={200} defaultValue={from?.quote.validity ?? "견적일로부터 4주"} /></div>

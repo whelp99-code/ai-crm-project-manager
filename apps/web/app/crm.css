@@ -122,6 +122,7 @@ a.row:hover { background: var(--surface-2); }
 .line-text { grid-column: 1 / -1; }
 .line + .line, .line-group + .line { border-top: 1px solid var(--line); }
 .line .num { text-align: end; }
+.field .line-input { field-sizing: content; resize: none; }
 .quote-form textarea { min-height: 44px; field-sizing: content; max-height: 12rem; }
 .line-group { padding-top: var(--s4); font-weight: 600; }
 .line-amount { display: grid; align-content: space-between; min-height: 66px; padding-bottom: var(--s2); }

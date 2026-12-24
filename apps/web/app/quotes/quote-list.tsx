@@ -36,7 +36,7 @@ export function QuoteList({ quotes, renewals, today, canEdit }: {
       : <ul className="rows">{renewals.map(project => <li key={project.id} className="row renewal">
         <span><strong>{project.name}</strong><span className="small">{project.customer}</span></span>
         <span className="cell"><NextAction todo={project.next} today={today} /></span>
-        <span className="cell">{project.last ? <><span className="small block">지난 견적 {shortDate(project.last.date, today)}</span>
+        <span className="cell">{project.last ? <><span className="small block">마지막 견적 {shortDate(project.last.date, today)}</span>
           <span className="num">{krw(project.last.supplyKrw)}</span></> : <span className="small">비슷한 지난 견적 없음</span>}</span>
         {project.draftId ? <Link className="btn" href={quotePath({ id: project.draftId })}>작성 중인 견적</Link>
           : canEdit && <Link className="btn" href={newQuotePath(project.id)}>견적 만들기</Link>}</li>)}</ul>
