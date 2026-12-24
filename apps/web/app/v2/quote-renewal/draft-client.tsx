@@ -161,7 +161,7 @@ export function DocumentDraftClient({ role }: { readonly role: "owner" | "viewer
     <section className={styles.panel} aria-labelledby="session-title">
       <h2 id="session-title">현재 로그인 세션</h2>
       {role === "owner" && !csrf && <label>운영 인증의 cookie·csrf JSON<input type="file" accept="application/json,.json" onChange={connect} disabled={pending} /></label>}
-      <p className={styles.muted}>CRM 비밀번호·OTP로 확인한 세션을 사용합니다.</p>
+      <p className={styles.muted}>세션이 만료되면 CRM에 다시 로그인하세요.</p>
     </section>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {!data && !error && <p role="status">초안을 불러오는 중입니다.</p>}

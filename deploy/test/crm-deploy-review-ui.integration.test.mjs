@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { withDeployment as runDeployment, readJson, readText, exists } from "./fixtures/deployment.mjs";
+
+// Each case runs the real deployment script in several processes; five seconds is not a bound on a busy host.
+vi.setConfig({ testTimeout: 120_000 });
 
 const withDeployment = (options, inspect) => runDeployment({
   script: "deploy/crm-deploy-review-ui.sh",
@@ -23,6 +26,61 @@ function restored(result) {
 }
 
 // Each case runs a full modeled deployment; on a loaded CI runner that passes the 5s default.
+describe("native owner login deployment", { timeout: 20_000 }, () => {
+  it("enables both web entry points without sending the owner ID to web services", async () => {
+    await withDeployment({ nativeLogin: true }, result => {
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.approvalLockEvents).toEqual(["approval_verified_before_flock", "flock"]);
+      const api = result.configuration("core5-api").environment;
+      expect(api.CWOS_V2_OPERATOR_LOGIN_EMAIL).toBe("owner@example.test");
+      expect(api.CWOS_V2_OPERATOR_AUTH_STATE_PATH).toBe(result.newAuth);
+      expect(api.CWOS_V2_VIEWER_PRINCIPAL_ID).toBe("viewer");
+      for (const file of result.dropins) {
+        expect(readText(file)).toMatch(/^WorkingDirectory=\//m);
+        expect(readText(file)).toMatch(/^EnvironmentFile=\//m);
+      }
+      for (const name of ["core5-web", "core5-review-ui"]) {
+        const web = result.configuration(name);
+        expect(web.cwd).toBe(join(result.release, "apps/web"));
+        expect(web.environment.CRM_EMAIL_LOGIN).toBe("1");
+        expect(web.environment.CWOS_V2_OPERATOR_LOGIN_EMAIL).toBeUndefined();
+      }
+    });
+  });
+  it("rejects a release that is not merged to master before touching services or backups", async () => {
+    await withDeployment({ nativeLogin: true, unmergedTarget: true }, result => {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("target_not_merged");
+      expect(result.events.some(e => e.name === "systemctl" || e.name === "docker")).toBe(false);
+    });
+  });
+  it.each([{ ownerApproval: "missing" }, { wrongDecision: true }])("requires approval for this change before lock %j", async options => {
+    await withDeployment({ nativeLogin: true, ...options }, result => {
+      expect(result.code).toBe(1);
+      expect(result.approvalRecorded).toBe(false);
+      expect(result.lockCreated).toBe(false);
+    });
+  });
+  it("refuses a public owner login policy before backup", async () => {
+    await withDeployment({ nativeLogin: true, publicPolicy: true }, result => {
+      expect(result.stderr).toContain("private_file_required");
+      expect(result.events.some(e => e.name === "docker")).toBe(false);
+    });
+  });
+  it.each(["4313", "4174"])("restores the native login on all services if email is missing on %s", async missingEmailPort => {
+    await withDeployment({ nativeLogin: true, missingEmailPort }, result => {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("CRM_ROLLBACK_OK release=app-bf7640d2");
+      expect(result.stderr).toContain("web_origin_not_ready");
+      for (const [i, name] of result.units.entries()) {
+        expect(readText(result.dropins[i])).toBe(result.originals[name]);
+        expect(result.configuration(name).environment.CRM_EMAIL_LOGIN).toBeUndefined();
+      }
+      expect(readText(result.newAuth)).toBe(result.ownerBefore);
+    });
+  });
+});
+
 describe("PR65 deployment runtime regressions", { timeout: 20_000 }, () => {
   it.each(["missing", "denied", "wrongUser", "negated", "approvalRequest", "directGroupedHeld", "prefixedHold", "wrongNumberPrefix", "delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "fixtureEnvBypass", "missingToken"])(
     "leaves the lock untouched when owner approval fails (%s)",

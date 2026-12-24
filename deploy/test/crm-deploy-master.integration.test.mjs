@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { withDeployment, readJson, readText, exists } from "./fixtures/deployment.mjs";
+
+// Each case runs the real deployment script in several processes; five seconds is not a bound on a busy host.
+vi.setConfig({ testTimeout: 120_000 });
 
 function restored(result) {
   for (const [index, unit] of result.units.entries()) {

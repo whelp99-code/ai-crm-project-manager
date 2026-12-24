@@ -1,14 +1,15 @@
 .card {
-  --ink: #17221d; --muted: #526159; --border: #ccd7d1;
+  --ink: #17221d; --muted: #526159; --border: var(--muted);
   --surface: #fff; --primary: #176b47; --focus: #f0a43a; --error: #a53b32;
   width: min(100%, 480px); margin: 0 auto;
 }
 .steps { font-size: 15px; color: var(--muted); margin-bottom: 24px; }
 .intro { word-break: keep-all; text-wrap: pretty; }
+.title { width: min(100%, 480px); margin: 0 auto 24px; word-break: keep-all; }
 .form { display: grid; gap: 16px; }
 .label { display: grid; gap: 8px; font-weight: 600; }
 .input { width: 100%; min-height: 48px; border: 1px solid var(--border); border-radius: 6px; padding: 12px; color: var(--ink); background: var(--surface); font: inherit; }
-.input:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.form :is(input, button):focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; box-shadow: 0 0 0 3px var(--primary); }
 .primary, .secondary { min-height: 48px; border-radius: 6px; padding: 12px 16px; font: inherit; cursor: pointer; }
 .primary { border: 1px solid var(--primary); color: var(--surface); background: var(--primary); font-weight: 600; }
 .secondary { border: 1px solid var(--border); background: var(--surface); color: var(--ink); }

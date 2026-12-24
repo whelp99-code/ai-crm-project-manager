@@ -22,7 +22,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function fixture() {
+async function fixture(loginEmail?: string, webEmailLogin = "1") {
   let now = 59_000;
   let record: OperatorAuthRecord = {
     generation: 1, enrolled: true, totpPending: false, passwordHash,
@@ -33,6 +33,7 @@ async function fixture() {
     store: { read: () => structuredClone(record), write: next => { record = structuredClone(next); } },
     now: () => now, cookieSecure: false,
     proxySecret,
+    ...(loginEmail ? { loginEmail } : {}),
   });
   const app = createApp({
     authApiKey: key, customerWorkOsV2Profile: "production",
@@ -46,6 +47,7 @@ async function fixture() {
     API_BASE_URL: apiOrigin, CRM_WEB_ORIGIN: webOrigin, WORKSPACE_ID: workspaceId,
     OPERATOR_PRINCIPAL_ID: principalId, AUTH_API_KEY: key, NODE_ENV: "test",
     CWOS_V2_OPERATOR_PROXY_SECRET: proxySecret,
+    CRM_EMAIL_LOGIN: webEmailLogin,
   };
   for (const [name, value] of Object.entries(source)) vi.stubEnv(name, value);
   const config = selfEntryConfiguration(source);
@@ -58,6 +60,61 @@ async function fixture() {
 }
 
 describe("CRM-owned web authentication against the real API", () => {
+  it("admits the configured email and existing password without allowing reuse of a consumed OTP", async () => {
+    const f = await fixture("owner@example.test");
+    const previous = await submitSelfEntry(f.request({ password, totp: "287082" }), f.config);
+    expect(previous.status).toBe(200);
+    const login = await submitSelfEntry(f.request({ email: " Owner@Example.test ", password }), f.config);
+    expect(login.status).toBe(200);
+    expect(await (await verifySelfEntry(f.cookieOf(login), f.config)).json())
+      .toEqual({ authenticated: true, role: "owner" });
+    expect((await verifySelfEntry(f.cookieOf(previous), f.config)).status).toBe(401);
+    expect((await submitSelfEntry(f.request({ password, totp: "287082" }), f.config)).status).toBe(401);
+    expect(login.headers.get("set-cookie")).not.toContain("example.test");
+  });
+
+  it("rejects mixed methods and client-selected roles before submitting credentials", async () => {
+    const email = "owner@example.test";
+    const f = await fixture(email);
+    for (const extra of [{ role: "owner" }, { totp: "287082" }]) {
+      expect((await submitSelfEntry(f.request({ email, password, ...extra }), f.config)).status).toBe(400);
+    }
+    expect(f.state().generation).toBe(1);
+  });
+
+  it.each([
+    ["disabled at API", undefined, "owner@example.test", password],
+    ["unknown ID", "owner@example.test", "other@example.test", password],
+    ["wrong password", "owner@example.test", "owner@example.test", "not-the-password"],
+  ] as const)("denies email login for %s without issuing proof", async (_, allowed, email, supplied) => {
+    const f = await fixture(allowed);
+    const result = await submitSelfEntry(f.request({ email, password: supplied }), f.config);
+    expect(result.status).toBe(401);
+    expect(result.headers.has("set-cookie")).toBe(false);
+    expect(f.state().generation).toBe(1);
+  });
+
+  it("keeps OTP-only sign-in while the web opt-in is off", async () => {
+    const email = "owner@example.test";
+    const f = await fixture(email, "");
+    expect((await submitSelfEntry(f.request({ email, password }), f.config)).status).toBe(400);
+    expect(f.state().generation).toBe(1);
+    expect((await submitSelfEntry(f.request({ password, totp: "287082" }), f.config)).status).toBe(200);
+  });
+
+  it("limits email retries without extending the penalty or disabling recovery", async () => {
+    const email = "owner@example.test";
+    const f = await fixture(email);
+    await submitSelfEntry(f.request({ email, password: "incorrect" }), f.config);
+    const before = f.state();
+    const early = await submitSelfEntry(f.request({ email, password }), f.config);
+    expect(early.status).toBe(401);
+    expect(early.headers.get("retry-after")).toBe("1");
+    expect(f.state()).toEqual(before);
+    f.advance();
+    expect((await submitSelfEntry(f.request({ email, password }), f.config)).status).toBe(200);
+  });
+
   it("admits a new HttpOnly session to protected CRM pages and returns no credentials", async () => {
     const f = await fixture();
     const login = await submitSelfEntry(f.request({ password, totp: "287082" }), f.config);

@@ -11,9 +11,10 @@ export default async function LoginPage({
   const query = await searchParams;
   return (
     <>
-      <h1>CRM 로그인</h1>
-      <p className={`lead ${styles.intro}`}>비밀번호와 OTP로 본인 확인 후 업무 화면에 들어갑니다.</p>
-      {configuration.ready ? <SelfEntryForm expired={query.state === "expired"} /> : (
+      <h1 className={styles.title}>CRM 로그인</h1>
+      {configuration.ready ? (
+        <SelfEntryForm expired={query.state === "expired"} emailLogin={configuration.config.emailLogin === true} />
+      ) : (
         <section className="panel" role="status">
           <h2>로그인 설정 필요</h2>
           <p>관리자가 인증 연결을 설정하기 전에는 로그인할 수 없습니다.</p>

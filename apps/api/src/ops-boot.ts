@@ -19,6 +19,7 @@ export interface OperatingEnv {
   readonly CWOS_V2_OPERATOR_WORKSPACE_ID?: string;
   readonly CWOS_V2_OPERATOR_PRINCIPAL_ID?: string;
   readonly CWOS_V2_OPERATOR_AUTH_STATE_PATH?: string;
+  readonly CWOS_V2_OPERATOR_LOGIN_EMAIL?: string;
   readonly CWOS_V2_VIEWER_AUTH_STATE_PATH?: string;
   readonly CWOS_V2_VIEWER_PRINCIPAL_ID?: string;
   readonly CWOS_V2_OPERATOR_SESSION_SECRET_FILE?: string;
@@ -44,6 +45,7 @@ export interface OperatingConfig {
   readonly apiKey: string;
   readonly principalId: string;
   readonly authStatePath?: string;
+  readonly loginEmail?: string;
   readonly viewer?: { readonly principalId: string; readonly authStatePath: string };
   readonly sessionSecret?: string;
   readonly proxySecret?: string;
@@ -201,6 +203,8 @@ export function parseOperatingConfig(env: OperatingEnv = process.env): Operating
       apiKey,
       principalId,
       authStatePath,
+      ...(env.CWOS_V2_OPERATOR_LOGIN_EMAIL !== undefined
+        ? { loginEmail: required(env, "CWOS_V2_OPERATOR_LOGIN_EMAIL") } : {}),
       ...(viewer ? { viewer } : {}),
       ...(proxySecret ? { proxySecret } : {}),
       sessionSecret,
@@ -283,6 +287,7 @@ export function createOperatingApp(
         workspaceId: config.workspaceId,
         principalId: config.principalId,
         sessionSecret: config.sessionSecret ?? "",
+        ...(config.loginEmail !== undefined ? { loginEmail: config.loginEmail } : {}),
         ...(config.proxySecret ? { proxySecret: config.proxySecret } : {}),
         store: seams.store ?? new FileOperatorAuthStore(config.authStatePath ?? ""),
         ...(config.viewer ? { viewer: {

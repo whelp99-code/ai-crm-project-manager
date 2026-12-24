@@ -99,6 +99,7 @@ async function main() {
     if (args[0] !== "-C" || args[1] !== join(root, "source")) throw new Error("sandbox Git only");
     const [operation, ...values] = args.slice(2);
     const commits = [fixture.target, fixture.contenderTarget,
+      ...(fixture.nativeLogin ? ["bf7640d217ff7170dbc132af88eacc4a3dac0125"] : []),
       "1cf5388202c01ce6ddaf2796cbefc10c47e0e4bf", "e91bb512a2783918fd0c8b84c9e91660df348d96"];
     if (operation === "rev-parse" && values.length === 1) {
       const revision = values[0].replace(/\^\{commit\}$/, "");
@@ -106,6 +107,8 @@ async function main() {
       process.stdout.write((fixture.sourceMismatch ? "0".repeat(40) : revision) + "\n");
       return 0;
     }
+    if (operation === "merge-base" && values[0] === "--is-ancestor"
+      && commits.includes(values[1]) && values[2] === "refs/remotes/origin/master") return fixture.unmergedTarget ? 1 : 0;
     if (operation === "merge-base" && values[0] === "--is-ancestor"
       && commits.includes(values[1]) && commits.includes(values[2])) return fixture.sourceUnrelated ? 1 : 0;
     if (operation === "diff" && values[0] === "--exit-code"
@@ -429,7 +432,7 @@ async function main() {
     }
     const rollback = state.generation > 0 && !configuration(root, "core5-api").cwd.includes(fixture.release);
     const logical = new URL(url);
-    const legacySurface = rollback && ["4313", "4174"].includes(logical.port);
+    const legacySurface = !fixture.nativeLogin && rollback && ["4313", "4174"].includes(logical.port);
     const legacyReply = path => {
       if (logical.port === "4174") return fixture.legacyBadReview
         ? { status: 200, headers: { "Content-Type": "text/html" }, body: "<h1>Unprotected</h1>" }
@@ -517,7 +520,13 @@ async function main() {
       process.stdout.write("{}\n200");
       return 0;
     }
-    if (url.endsWith("/api/self-entry")) {
+    if (fixture.nativeLogin && url.endsWith("/health")) {
+      process.stdout.write(JSON.stringify({ status: "ok", releaseSha: state.units["core5-api"].environment.CORE5_RELEASE_SHA }) + "\n200");
+    } else if (fixture.nativeLogin && url.endsWith("/login")) {
+      const web = state.units[logical.port === "4174" ? "core5-review-ui" : "core5-web"];
+      const email = web.environment.CRM_EMAIL_LOGIN === "1" && logical.port !== fixture.missingEmailPort;
+      process.stdout.write(`<input name="password">${email ? '<input name="email">' : ''}\n200`);
+    } else if (url.endsWith("/api/self-entry")) {
       const foreign = args.includes("Origin: https://crm-origin-rejected.invalid");
       if (foreign && (rollback ? fixture.rollbackForeignOriginUrl : fixture.deployForeignOriginUrl) === url) {
         process.stdout.write("{}\n400");

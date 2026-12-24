@@ -67,6 +67,8 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
                 {" · "}
                 <a href="/v2/mail-candidate-review" style={{ color: "#dcebe3" }}>메일 후보</a>
                 {" · "}
+                <a href="/v2/accounts" style={{ color: "#dcebe3" }}>거래처 등록</a>
+                {" · "}
                 <a href="/v2/quote-renewal" style={{ color: "#dcebe3" }}>견적·재계약</a>
               </span>
             </div>

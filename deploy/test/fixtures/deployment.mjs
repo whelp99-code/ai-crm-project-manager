@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +24,11 @@ export async function withDeployment(options, inspect) {
   let newAuth = join(root, "new owner.json");
   const appEnv = join(root, "app.env");
   const humanEnv = join(root, "human.env");
+  const native = options.nativeLogin;
+  const prior = "bf7640d217ff7170dbc132af88eacc4a3dac0125";
+  const loginPolicy = join(root, "login-id.env");
   const dropins = units.map(unit => join(root, "units", `${unit}.service.d`,
-    unit === "core5-review-ui" ? "92-crm-release.conf" : "90-crm-release.conf"));
+    native ? "999-core5-release-align.conf" : unit === "core5-review-ui" ? "92-crm-release.conf" : "90-crm-release.conf"));
   const fixture = { ...options, target, units, release, oldAuth, newAuth, originalCwds: {}, apiDropin: dropins[0],
     dumpBytes: options.dumpBytes ?? 1024 * 1024 };
   const processes = [];
@@ -40,7 +43,7 @@ export async function withDeployment(options, inspect) {
     child.stdout.on("data", data => { stdout += data; });
     child.stderr.on("data", data => { stderr += data; });
     const outcome = new Promise((accept, reject) => {
-      const deadline = setTimeout(() => { terminate(child.pid); reject(new Error("deployment fixture deadline")); }, options.deadlineMs ?? 30_000);
+      const deadline = setTimeout(() => { terminate(child.pid); reject(new Error("deployment fixture deadline")); }, options.deadlineMs ?? 90_000);
       child.once("error", error => { clearTimeout(deadline); reject(error); });
       child.once("close", (code, signal) => { clearTimeout(deadline); accept({ code, signal, stdout, stderr }); });
     });
@@ -71,16 +74,31 @@ export async function withDeployment(options, inspect) {
       linkSync(oldAuth, newAuth);
     }
     fixture.newAuth = newAuth;
+    if (native) writeFileSync(loginPolicy, "CWOS_V2_OPERATOR_LOGIN_EMAIL=owner@example.test\nCRM_EMAIL_LOGIN=1\n",
+      { mode: options.publicPolicy ? 0o644 : 0o600 });
+    if (options.publicPolicy) chmodSync(loginPolicy, 0o644);
     const originals = {};
     for (const [index, unit] of units.entries()) {
       mkdirSync(join(root, "units", `${unit}.service.d`), { recursive: true });
-      const cwd = unit === "core5-review-ui" ? join(root, "legacy-review")
+      const cwd = native ? join(root, `state/app-${prior.slice(0, 8)}/apps`, index ? "web" : "api")
+        : unit === "core5-review-ui" ? join(root, "legacy-review")
         : join(root, "state/app-e91bb512/apps", index ? "web" : "api");
       mkdirSync(cwd, { recursive: true });
       fixture.originalCwds[unit] = cwd;
       writeFileSync(join(root, "units", `${unit}.service`),
         `[Service]\nWorkingDirectory=${cwd}\nEnvironmentFile=${appEnv}\nExecStart=${node} review-server.mjs\n`);
-      if (unit !== "core5-review-ui") {
+      if (native) {
+        const inherited = join(root, `${unit}.env`);
+        const old = index === 0
+          ? `CWOS_V2_OPERATOR_AUTH_STATE_PATH=${JSON.stringify(newAuth)}\nCWOS_V2_VIEWER_PRINCIPAL_ID=viewer\nCWOS_V2_VIEWER_AUTH_STATE_PATH=/private/viewer`
+          : `API_BASE_URL=http://127.0.0.1:4312\nOPERATOR_AUTH_API_BASE_URL=https://identity.invalid\nCRM_WEB_ORIGIN=https://${index === 1 ? "web" : "review"}.invalid`;
+        writeFileSync(inherited, `${old}\n`, { mode: 0o600 });
+        const exec = index === 2 ? `ExecStart=${node} ${cwd}/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 4174\n` : "";
+        originals[unit] = `[Service]\nWorkingDirectory=${cwd}\nEnvironment=CORE5_RELEASE_SHA=${prior}\n${exec}`;
+        writeFileSync(join(root, "units", `${unit}.service.d/90-inherited.conf`),
+          `[Service]\nEnvironmentFile=${humanEnv}\nEnvironmentFile=${inherited}\n`);
+        writeFileSync(dropins[index], originals[unit], { mode: 0o600 });
+      } else if (unit !== "core5-review-ui") {
         const environment = unit === "core5-web" && options.webEnvironment
           ? options.webEnvironment : "Environment=API_BASE_URL=http://127.0.0.1:4312\nEnvironment=OPERATOR_PRINCIPAL_ID=fixture";
         originals[unit] = `[Service]\nWorkingDirectory=${cwd}\nEnvironmentFile=${humanEnv}\n${environment}${options.noFinalNewline ? "" : "\n"}`;
@@ -223,7 +241,7 @@ CRM_TEST_ROOT=${JSON.stringify(root)} CRM_TEST_TMPDIR=${JSON.stringify(tmpdir())
         dori_id: "UDORIFIXTURE",
         decision_channel: "CDECISIONFIX",
         ...(options.ownerApproval === "missingToken" ? {} : { bot_token_file: botTokenFile }),
-        allowed_decisions: ["12"],
+        allowed_decisions: native ? ["93"] : ["12"],
       }), { mode: 0o600 });
       const delegatedMode = ["delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval);
       const approvalMessage = delegatedMode
@@ -247,7 +265,7 @@ CRM_TEST_ROOT=${JSON.stringify(root)} CRM_TEST_TMPDIR=${JSON.stringify(tmpdir())
                 : options.ownerApproval === "directGrouped" ? "12, 13 승인"
                   : options.ownerApproval === "directGroupedHeld" ? "12 보류, 13 승인"
                     : options.ownerApproval === "prefixedHold" ? "보류 12, 승인 13"
-                      : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : "12 반영",
+                  : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : native ? "CRM 93번 승인" : "12 반영",
           };
       const recommendationMessage = options.ownerApproval === "delegatedFutureRec"
         ? { ts: "1790000002.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
@@ -299,7 +317,8 @@ exec /usr/bin/flock "$@"
         CRM_OWNER_APPROVAL_CONFIG: approvalConfig,
         ...(options.ownerApproval === "fixtureEnvBypass" ? { DEPLOY_SLACK_FIXTURE: bypassedFixture } : {}),
         DEPLOY_APPROVAL_RECORD: approvalRecord,
-        CRM_DECISION_NUMBER: "12",
+        CRM_DECISION_NUMBER: native && !options.wrongDecision ? "93" : "12",
+        ...(native ? { CRM_LOGIN_ID_FILE: loginPolicy } : {}),
         ...(recommendationTs ? { CRM_OWNER_RECOMMENDATION_TS: recommendationTs } : {}),
         ...(options.ownerApproval === "missing"
           ? { CRM_DEPLOY_APPROVAL: "approved" }

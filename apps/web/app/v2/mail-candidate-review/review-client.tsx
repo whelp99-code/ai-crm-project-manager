@@ -209,7 +209,7 @@ export function MailCandidateReviewClient({ role }: { readonly role: "owner" | "
         <p className="lead">메일 근거를 확인하고 거래처 연결을 결정하세요. 발송·외부 쓰기는 하지 않습니다.</p></header>
       <section className={`panel ${styles.session}`} aria-labelledby="owner-session-title">
         <div><h2 id="owner-session-title">현재 로그인 세션</h2>
-          <p className="meta">CRM 비밀번호·OTP로 확인한 세션을 사용합니다.</p>
+          <p className="meta">세션이 만료되면 CRM에 다시 로그인하세요.</p>
           {expiresAt && <p className="meta">세션 만료 {date(expiresAt)}</p>}</div>
         {role === "owner" && !csrf && <label className={styles.fileLabel}>운영 세션 연결
           <input type="file" accept="application/json,.json" disabled={working} aria-label="운영 세션 증명 파일"
@@ -227,7 +227,7 @@ export function MailCandidateReviewClient({ role }: { readonly role: "owner" | "
         <p className="meta">Mail이 후보를 기록하면 이 목록에 표시됩니다.</p></section>}
       <div className="stack">{data?.candidates.map(candidate => <CandidateCard key={candidate.id} candidate={candidate}
         accounts={data.accounts} disabled={working || !csrf} decide={decide} role={role} />)}</div>
-      <p className={`meta ${styles.note}`}>새 거래처 후보 확정은 검토 기록만 남깁니다. 실제 거래처를 자동 생성하지 않습니다.
+      <p className={`meta ${styles.note}`}>새 거래처 후보 확정은 검토 기록만 남깁니다. 실제 등록은 <a href="/v2/accounts">거래처 등록</a>에서 합니다.
         회사·수신 날짜가 미제공이면 원본 메타데이터를 추정하지 않습니다.</p>
     </div>
   );

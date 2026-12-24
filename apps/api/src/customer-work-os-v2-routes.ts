@@ -19,6 +19,7 @@ import {
 } from "./customer-work-os-v2-runtime.js";
 import { readNormalizedBusinessProjection } from "./customer-work-os-v2-normalized-projection.js";
 import { OperatorStepUpError, type OperatorStepUpService } from "./operator-step-up.js";
+import { accountCreateSchema, accountForSenderDomain, createAccount, listAccounts } from "./customer-work-os-v2-accounts.js";
 import { contractTermsSchema, renewalDraftRequestSchema } from "./customer-work-os-v2-document-schemas.js";
 
 export interface CustomerWorkOsV2ActorBinding {
@@ -42,7 +43,7 @@ export interface CustomerWorkOsV2RouteOptions {
   normalizedProjectionPool?: V2PgQueryable;
   readonly mailCandidateWriter?: true;
   readonly mailCandidateReader?: true;
-  /** Owner-approved sender domain to account id. The writer names a domain; only this map chooses the account. */
+  /** Owner-approved sender domain to account id. The writer only names a domain; this map or an owner-registered account chooses. */
   readonly mailSenderAccounts?: ReadonlyMap<string, string>;
 }
 
@@ -312,6 +313,8 @@ function status(error: CustomerWorkOsV2Error): number {
       "REPLAYED_APPROVAL",
       "STALE_APPROVAL",
       "CANDIDATE_CONFLICT",
+      "ACCOUNT_ALREADY_EXISTS",
+      "MAIL_DOMAIN_ALREADY_REGISTERED",
     ].includes(error.code)
   ) {
     return 409;
@@ -545,20 +548,15 @@ export function registerCustomerWorkOsV2Routes(
           const parsed = autoLinkRequestSchema.safeParse(request.body);
           if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid Mail candidate auto-link request");
           const { candidateId, senderDomain, expectedVersion } = parsed.data;
-          const accountId = senderAccounts.get(senderDomain);
-          if (!accountId) throw new CustomerWorkOsV2Error("MAIL_SENDER_DOMAIN_NOT_ADMITTED", "sender domain has no approved account");
           const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
           if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "workspace-scoped accounts require PostgreSQL");
-          const account = await pool.withWorkspaceScope(authenticatedActor.workspaceId, async db => (await db.query<{ id: string }>(
-            // to_jsonb: databases built from the migrations alone have no archived_at column.
-            "SELECT id FROM cwos_accounts account WHERE workspace_id=$1::uuid AND id=$2 AND to_jsonb(account)->>'archived_at' IS NULL", [authenticatedActor.workspaceId, accountId],
-          )).rows[0]);
-          if (!account) throw new CustomerWorkOsV2Error("ACCOUNT_NOT_FOUND", "account is not available in this workspace");
+          const accountId = await pool.withWorkspaceScope(authenticatedActor.workspaceId, db => accountForSenderDomain(
+            db, authenticatedActor.workspaceId, senderDomain, senderAccounts.get(senderDomain)));
           const result = await runtime.command({
             workspaceId: authenticatedActor.workspaceId, actor: authenticatedActor, expectedVersion,
             idempotencyKey: header(request, "idempotency-key"), command: "mail.candidate.autoLink",
             payload: { id: `mail-review-auto-${v2Hash({ workspaceId: authenticatedActor.workspaceId, candidateId })}`,
-              candidateId, accountId: account.id, senderDomain },
+              candidateId, accountId, senderDomain },
           });
           return reply.status(200).send({ review: result.result, runtimeVersion: result.envelope.version });
         } catch (error) { return sendKnownError(reply, error); }
@@ -677,6 +675,36 @@ export function registerCustomerWorkOsV2Routes(
         ? result.result as { review: unknown; workLink: unknown }
         : { review: result.result };
       return reply.status(200).send({ ...reviewResult, runtimeVersion: result.envelope.version });
+    } catch (error) { return sendKnownError(reply, error); }
+  });
+
+  const accountScope = (request: FastifyRequest) => {
+    const authenticatedActor = actor(request, options.actorBinding, options.operatorStepUp);
+    if (authenticatedActor.kind !== "human" || !authenticatedActor.stepUpVerified || !options.operatorStepUp) {
+      throw new CustomerWorkOsV2Error("STEP_UP_REQUIRED", "fresh admitted operator proof is required");
+    }
+    const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
+    if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "workspace-scoped accounts require PostgreSQL");
+    return { actor: authenticatedActor, run: pool.withWorkspaceScope.bind(pool) };
+  };
+
+  app.get("/api/cwos/v2/accounts", async (request, reply) => {
+    try {
+      const scope = accountScope(request);
+      await runtime.readAuthorized(scope.actor);
+      const accounts = await scope.run(scope.actor.workspaceId, db => listAccounts(db, scope.actor.workspaceId));
+      return reply.status(200).send({ accounts });
+    } catch (error) { return sendKnownError(reply, error); }
+  });
+
+  app.post("/api/cwos/v2/accounts", async (request, reply) => {
+    try {
+      const scope = accountScope(request);
+      const parsed = accountCreateSchema.safeParse(request.body);
+      if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid account registration");
+      const key = header(request, "idempotency-key");
+      const account = await scope.run(scope.actor.workspaceId, db => createAccount(db, scope.actor, key, parsed.data));
+      return reply.status(201).send({ account });
     } catch (error) { return sendKnownError(reply, error); }
   });
 
