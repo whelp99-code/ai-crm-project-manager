@@ -70,7 +70,7 @@ describe("native owner login deployment", { timeout: 20_000 }, () => {
   it.each(["4313", "4174"])("restores the native login on all services if email is missing on %s", async missingEmailPort => {
     await withDeployment({ nativeLogin: true, missingEmailPort }, result => {
       expect(result.code).toBe(1);
-      expect(result.stderr).toContain("CRM_ROLLBACK_OK release=app-bf7640d2");
+      expect(result.stderr).toContain("CRM_ROLLBACK_OK release=app-c4da6c0a");
       expect(result.stderr).toContain("web_origin_not_ready");
       for (const [i, name] of result.units.entries()) {
         expect(readText(result.dropins[i])).toBe(result.originals[name]);
