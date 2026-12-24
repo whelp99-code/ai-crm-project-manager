@@ -5,14 +5,14 @@ import { useState, useTransition } from "react";
 import type { Todo } from "./lib/project-view";
 import { sendChange, useChangeKey } from "./project-client";
 
-export function FinishTodo({ projectId, todo }: { readonly projectId: string; readonly todo: Pick<Todo, "id" | "text"> }) {
+export function FinishTodo({ projectId, todo }: { readonly projectId: string; readonly todo: Pick<Todo, "id" | "version"> }) {
   const router = useRouter();
   const keyFor = useChangeKey();
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
   const finish = () => start(async () => {
     setError("");
-    const change = { action: "complete-todo", id: projectId, todoId: todo.id, seen: todo.text };
+    const change = { action: "complete-todo", id: projectId, todoId: todo.id, version: todo.version };
     try { await sendChange("projects", change, keyFor(change)); router.refresh(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "처리하지 못했습니다."); }
   });

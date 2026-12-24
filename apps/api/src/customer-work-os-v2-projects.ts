@@ -37,7 +37,7 @@ const projectFields = {
 export const projectChangeSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), customerId: text(200), viaId: text(200).nullable(), ...projectFields }).strict(),
   z.object({ action: z.literal("update"), id: text(200), expectedVersion: z.number().int().positive(), ...projectFields }).strict(),
-  z.object({ action: z.literal("complete-todo"), id: text(200), todoId: text(200), seen: z.string().min(1).max(10_000) }).strict(),
+  z.object({ action: z.literal("complete-todo"), id: text(200), todoId: text(200), version: z.number().int().positive() }).strict(),
 ]);
 type ProjectChange = z.infer<typeof projectChangeSchema>;
 type ProjectSave = Exclude<ProjectChange, { action: "complete-todo" }>;
@@ -49,7 +49,7 @@ export async function listProjects(db: V2PgQueryable, workspaceId: string) {
                    ORDER BY p.is_primary DESC, a.name)
           FROM cwos_engagement_parties p JOIN cwos_accounts a ON a.workspace_id=p.workspace_id AND a.id=p.account_id
          WHERE p.workspace_id=e.workspace_id AND p.engagement_id=e.id AND ${live("p")}), '[]') AS parties,
-       COALESCE((SELECT json_agg(json_build_object('id', c.id, 'text', c.description,
+       COALESCE((SELECT json_agg(json_build_object('id', c.id, 'version', c.version, 'text', c.description,
                    'holder', CASE WHEN ${THEIRS}
                                   THEN substr(c.owner_principal_id, 7) ELSE 'us' END,
                    'dueOn', ${kstDate("c.due_at")},
@@ -128,16 +128,16 @@ async function saveNextAction(
 }
 
 async function finishTodo(
-  db: V2PgQueryable, workspaceId: string, projectId: string, todo: { readonly todoId: string; readonly seen: string }, evidence: string,
+  db: V2PgQueryable, workspaceId: string, projectId: string, todo: { readonly todoId: string; readonly version: number }, evidence: string,
 ): Promise<void> {
   // A new project version makes an edit form opened earlier fail, so it cannot write the finished to-do back.
   const project = await db.query(`UPDATE cwos_engagements e SET version=version+1, updated_at=now()
     WHERE workspace_id=$1::uuid AND id=$2 AND ${live("e")}`, [workspaceId, projectId]);
   if (project.rowCount !== 1) throw new CustomerWorkOsV2Error("ENGAGEMENT_NOT_FOUND", "project is not available in this workspace");
-  // An edit rewrites the next action in place. Only the text the person saw may be finished.
+  // An edit rewrites the next action in place: its text, holder or due date. Only the version the person saw may be finished.
   const done = await db.query(`UPDATE cwos_commitments c SET status='DONE', completion_evidence_ref=$4, version=version+1, updated_at=now()
-    WHERE workspace_id=$1::uuid AND engagement_id=$2 AND id=$3 AND description=$5 AND ${OPEN_TODO} AND ${live("c")}`,
-  [workspaceId, projectId, todo.todoId, evidence, todo.seen]);
+    WHERE workspace_id=$1::uuid AND engagement_id=$2 AND id=$3 AND version=$5 AND ${OPEN_TODO} AND ${live("c")}`,
+  [workspaceId, projectId, todo.todoId, evidence, todo.version]);
   if (done.rowCount !== 1) throw new CustomerWorkOsV2Error("TODO_NOT_FOUND", "open to-do is not available in this project");
 }
 

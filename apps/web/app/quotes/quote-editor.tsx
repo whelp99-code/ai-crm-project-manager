@@ -47,6 +47,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
   const lines = rows.map(lineOf);
   const totals = quoteTotals(lines);
   const ready = rows.every(readable);
+  const full = rows.length >= 100;
   const total = (amount: number) => ready ? krw(amount) : "확인 필요";
   const changes = base ? changesFrom(base.quote.lines, lines) : [];
   const omitted = base?.quote.lines.filter(leftOut) ?? [];
@@ -96,9 +97,9 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
           <div className="field"><label htmlFor="supplierAddress">사업장 주소</label><input id="supplierAddress" name="supplierAddress" required maxLength={300} defaultValue={supplier.address} /></div>
           <div className="field"><label htmlFor="contact">발신</label><input id="contact" name="contact" required maxLength={300} defaultValue={supplier.contact} /></div></div></details></div></section>
       <section className="card"><h2>품목</h2><ul className="lines">{section(false)}</ul>
-        <button type="button" className="btn" onClick={() => setRows([...rows, blank(`${nextKey.current++}`)])}>품목 넣기</button></section>
-      <section className="card"><h2>옵션</h2><p className="small">견적서에 보이지만 합계에는 넣지 않습니다.</p><ul className="lines">{section(true)}</ul>
-        <button type="button" className="btn" onClick={() => setRows([...rows, blank(`${nextKey.current++}`, true)])}>옵션 넣기</button></section></div>
+        <button type="button" className="btn" disabled={full} onClick={() => setRows([...rows, blank(`${nextKey.current++}`)])}>품목 넣기</button></section>
+      <section className="card"><h2>옵션</h2><p className="small">견적서에 보이지만 합계에는 넣지 않습니다.{full && " 품목과 옵션은 합해서 100줄까지입니다."}</p><ul className="lines">{section(true)}</ul>
+        <button type="button" className="btn" disabled={full} onClick={() => setRows([...rows, blank(`${nextKey.current++}`, true)])}>옵션 넣기</button></section></div>
     <aside className="totals"><div className="card"><h2>합계</h2><dl className="facts"><dt>공급가</dt><dd className="num">{total(totals.supplyKrw)}</dd><dt>부가세</dt><dd className="num">{total(totals.vatKrw)}</dd>
       <dt>부가세 포함</dt><dd className="num"><strong>{total(totals.grossKrw)}</strong></dd></dl>
       {base && <><h2>지난 견적과 비교</h2>{ready && <p className="num">공급가 {signedKrw(totals.supplyKrw - base.quote.supplyKrw)}</p>}

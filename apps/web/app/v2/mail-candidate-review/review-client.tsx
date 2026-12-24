@@ -38,12 +38,13 @@ export function suggestAccount(company: string | null, known: readonly Known[]):
   return found.length === 1 ? found[0]!.id : "";
 }
 
-export function MailRow({ mail, accounts, suggested, canEdit, busy, today, decide }: {
-  readonly mail: Mail; readonly accounts: Queue["accounts"]; readonly suggested: string; readonly canEdit: boolean;
+interface Draft { readonly choice: string; readonly company: string }
+
+export function MailRow({ mail, accounts, draft, change, canEdit, busy, today, decide }: {
+  readonly mail: Mail; readonly accounts: Queue["accounts"]; readonly draft: Draft; readonly change: (draft: Draft) => void; readonly canEdit: boolean;
   readonly busy: boolean; readonly today: string; readonly decide: (mail: Mail, decision: Decision) => void;
 }) {
-  const [choice, setChoice] = useState(suggested);
-  const [company, setCompany] = useState(mail.senderCompany ?? "");
+  const { choice, company } = draft;
   const review = reviewed(mail);
   const link = webLink(mail.evidenceUrl);
   const decision: Decision | null = isReason(choice) ? { action: "DISCARD", reason: choice }
@@ -57,12 +58,12 @@ export function MailRow({ mail, accounts, suggested, canEdit, busy, today, decid
         : `버림: ${review.reason && isReason(review.reason) ? REASONS[review.reason] : "사유 없음"}`}
         {review.reason?.startsWith("SENDER_DOMAIN:") && <span className="small block">메일 도메인으로 자동 연결</span>}</span>
       {canEdit && <button type="button" className="btn" disabled={busy} onClick={() => decide(mail, { action: "UNDO", reviewId: review.id })}>되돌리기</button>}</>
-    : canEdit && <><div className="field"><select aria-label={`처리할 방법: ${mail.summary}`} value={choice} onChange={event => setChoice(event.target.value)}>
+    : canEdit && <><div className="field"><select aria-label={`처리할 방법: ${mail.summary}`} value={choice} onChange={event => change({ choice: event.target.value, company })}>
         <option value="">고르기</option>
         <optgroup label="거래처에 연결">{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</optgroup>
         <optgroup label="새 거래처"><option value="NEW">새 거래처로 기록</option></optgroup>
         <optgroup label="버리기">{Object.entries(REASONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</optgroup></select>
-        {choice === "NEW" && <input aria-label="새 거래처 이름" maxLength={200} value={company} onChange={event => setCompany(event.target.value)} />}</div>
+        {choice === "NEW" && <input aria-label="새 거래처 이름" maxLength={200} value={company} onChange={event => change({ choice, company: event.target.value })} />}</div>
       <button type="button" className="btn" disabled={busy || !decision} onClick={() => { if (decision) decide(mail, decision); }}>확정</button></>}</li>;
 }
 
@@ -79,6 +80,8 @@ export function MailReview({ canEdit, known }: { readonly canEdit: boolean; read
   const [view, setView] = useState<View>("waiting");
   const [find, setFind] = useState("");
   const [limit, setLimit] = useState(PAGE);
+  /** Kept here, so a search, a tab or new mail that hides a row does not drop what was chosen in it. */
+  const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
   const load = useCallback(async () => { setData(await fetchQueue()); }, []);
   useEffect(() => { load().catch(() => setError(LOAD_FAILED)); }, [load]);
   if (!data) return <><div className="head"><h1>메일 검토</h1></div>{error
@@ -118,7 +121,11 @@ export function MailReview({ canEdit, known }: { readonly canEdit: boolean; read
     {error && <p className="card notice warn" role="alert">{error}</p>}
     {view === "waiting" && canEdit && list.length > 0 && <p className="small count">보낸 회사와 이름이 같은 거래처가 하나뿐이면 미리 골라 둡니다. 맞는지 보고 확정해 주세요.</p>}
     {list.length === 0 ? <p className="card small">{query ? "찾는 메일이 없습니다." : view === "waiting" ? "확인할 메일이 없습니다." : "해당하는 메일이 없습니다."}</p>
-      : <ul className="rows" inert={busy}>{list.slice(0, limit).map(mail => <MailRow key={`${mail.id}-${mail.review?.id ?? ""}`} mail={mail} accounts={data.accounts} canEdit={canEdit}
-        suggested={suggestAccount(mail.senderCompany, known)} busy={busy} today={today} decide={(item, decision) => { void decide(item, decision); }} />)}</ul>}
+      : <ul className="rows" inert={busy}>{list.slice(0, limit).map(mail => {
+        const key = `${mail.id}-${mail.review?.id ?? ""}`;
+        return <MailRow key={key} mail={mail} accounts={data.accounts} canEdit={canEdit} busy={busy} today={today}
+          draft={drafts[key] ?? { choice: suggestAccount(mail.senderCompany, known), company: mail.senderCompany ?? "" }}
+          change={draft => setDrafts(current => ({ ...current, [key]: draft }))} decide={(item, decision) => { void decide(item, decision); }} />;
+      })}</ul>}
     {list.length > limit && <button type="button" className="btn more-rows" onClick={() => setLimit(limit + PAGE)}>{Math.min(PAGE, list.length - limit)}건 더 보기 (남은 {list.length - limit}건)</button>}</>;
 }
