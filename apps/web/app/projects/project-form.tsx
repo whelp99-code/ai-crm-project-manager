@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { type Account, type Project, HOLDER_LABEL, STAGE_OPTIONS, nextOf, projectPath, stageOf } from "../lib/project-view";
-import { LineInput, keepFocusInView } from "../line-input";
+import { LineInput } from "../line-input";
 import { sendChange } from "../project-client";
 
 export function ProjectForm({ project, accounts }: { readonly project?: Project; readonly accounts?: readonly Account[] }) {
@@ -38,7 +38,7 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
       setBusy(false);
     }
   }
-  return <form className="card form" onSubmit={submit} {...keepFocusInView}>
+  return <form className="card form" onSubmit={submit}>
     <div className="field"><label htmlFor="name">프로젝트 이름</label>
       <LineInput id="name" required maxLength={200} defaultValue={project?.name} placeholder="고객사, 제품, 업무 순서로" /></div>
     {accounts && <div className="pair">
