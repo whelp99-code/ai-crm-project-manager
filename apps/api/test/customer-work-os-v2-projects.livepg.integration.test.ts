@@ -239,6 +239,7 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
   describe("quotes", () => {
     const line = { group: "", option: false, category: "Sangfor", model: "HCISUS-1Y", description: "Upgrade", quantity: 3, listPrice: null, unitPrice: 1_100_005, note: "" };
     const draft = { basedOnId: null, title: "Example HCI renewal", date: "2030-01-05", recipient: "Example partner", validity: "4 weeks", terms: "Separate", remarks: "",
+      supplier: { registration: "000-00-00000", name: "Example supplier", address: "Example street 1", contact: "Example person" },
       lines: [line, { ...line, model: "Included part", unitPrice: null }, { ...line, option: true, model: "Quarterly check", quantity: 4, unitPrice: 800_000 }] };
     const save = (body: Json, key: string = randomUUID(), proof = owner) => call("/api/cwos/v2/quotes", proof, key, body);
     const quotesOf = async (projectId: string) => {
@@ -271,6 +272,7 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
       const first = idOf(await save(body));
       const edits = await Promise.all(["one", "two"].map(remarks => save({ ...body, previousId: first, remarks })));
       expect(edits.map(result => result.status).toSorted()).toEqual([201, 409]);
+      expect(edits.find(result => result.status === 409)?.body.error).toBe("CONCURRENT_MODIFICATION");
       expect((await save(body)).body.error).toBe("QUOTE_TITLE_EXISTS");
       expect((await save({ ...body, projectId: await create(), previousId: first })).status).toBe(404);
       expect((await save({ ...body, title: "Viewer" }, randomUUID(), viewer)).body.error).toBe("VIEWER_WRITE_FORBIDDEN");

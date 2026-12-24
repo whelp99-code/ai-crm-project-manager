@@ -14,7 +14,9 @@ const lineSchema = z.object({
 export const quoteSaveSchema = z.object({
   projectId: text(200).min(1), previousId: text(200).min(1).nullable(), basedOnId: text(200).min(1).nullable(),
   title: text(200).min(1).refine(value => !/\p{Cc}/u.test(value)), date: z.string().date(), recipient: text(200).min(1),
-  validity: text(200).min(1), terms: text(200).min(1), remarks: text(4000), lines: z.array(lineSchema).min(1).max(100),
+  validity: text(200).min(1), terms: text(200).min(1), remarks: text(4000),
+  supplier: z.object({ registration: text(50), name: text(100).min(1), address: text(300), contact: text(300) }).strict(),
+  lines: z.array(lineSchema).min(1).max(100),
 }).strict();
 type QuoteSave = z.infer<typeof quoteSaveSchema>;
 
@@ -56,8 +58,9 @@ export function saveQuote(db: V2PgQueryable, actor: V2Actor, key: string, input:
       if (previousId) {
         const previous = await find(previousId);
         if (!previous || previous.projectId !== projectId) throw new CustomerWorkOsV2Error("QUOTE_NOT_FOUND", "quote is not available in this project");
+        if (previous.next) throw new CustomerWorkOsV2Error("CONCURRENT_MODIFICATION", "quote changed after it was opened");
         if (previous.status !== "DRAFT") throw new CustomerWorkOsV2Error("QUOTE_NOT_EDITABLE", "only a draft can be edited");
-        if (previous.next || previous.title !== title) throw new CustomerWorkOsV2Error("CONCURRENT_MODIFICATION", "quote changed after it was opened");
+        if (previous.title !== title) throw new CustomerWorkOsV2Error("INVALID_INPUT", "a new version keeps its title");
         label = `v${Number(previous.label.slice(1)) + 1}`;
         await db.query(`UPDATE cwos_artifacts SET status='SUPERSEDED', version=version+1, updated_at=now() WHERE workspace_id=$1::uuid AND id=$2`,
           [workspaceId, previousId]);

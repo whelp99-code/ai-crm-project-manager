@@ -6,6 +6,8 @@ const REFUSED: Readonly<Record<string, string>> = {
   ACCOUNT_NOT_FOUND: "선택한 회사를 찾을 수 없습니다. 새로고침한 뒤 다시 골라 주세요.",
   ENGAGEMENT_NOT_FOUND: "프로젝트를 찾을 수 없습니다. 목록에서 다시 열어 주세요.",
   INVALID_INPUT: "입력한 내용을 확인해 주세요. 고객사와 거쳐 가는 회사는 서로 달라야 합니다.",
+  QUOTE_TITLE_EXISTS: "이 프로젝트에 같은 제목의 견적이 있습니다. 제목을 바꿔 주세요.",
+  QUOTE_NOT_EDITABLE: "작성 중인 견적만 고칠 수 있습니다. 이 견적으로 새 견적을 만들어 주세요.",
   ACCOUNT_ALREADY_EXISTS: "같은 이름의 거래처가 이미 있습니다.",
   MAIL_DOMAIN_ALREADY_REGISTERED: "이 메일 도메인은 다른 거래처에 등록되어 있습니다.",
   VIEWER_WRITE_FORBIDDEN: "조회 전용 계정은 고칠 수 없습니다.",
@@ -17,7 +19,7 @@ function errorCode(body: unknown): string {
   return body !== null && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "";
 }
 
-const SAVED_AS = { projects: "project", accounts: "account" } as const;
+const SAVED_AS = { projects: "project", accounts: "account", quotes: "quote" } as const;
 
 /** The key makes a retry of the same change safe. Returns the saved id, or throws a message for the person. */
 export async function sendChange(
