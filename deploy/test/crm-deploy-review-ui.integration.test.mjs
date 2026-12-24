@@ -54,11 +54,17 @@ describe("native owner login deployment", { timeout: 20_000 }, () => {
       expect(result.events.some(e => e.name === "systemctl" || e.name === "docker")).toBe(false);
     });
   });
-  it.each([{ ownerApproval: "missing" }, { wrongDecision: true }])("requires approval for this change before lock %j", async options => {
+  it.each([{ ownerApproval: "missing" }, { wrongDecision: true }, { decision: "100", approvedDecision: "93" }])("requires approval for this change before lock %j", async options => {
     await withDeployment({ nativeLogin: true, ...options }, result => {
       expect(result.code).toBe(1);
       expect(result.approvalRecorded).toBe(false);
       expect(result.lockCreated).toBe(false);
+    });
+  });
+  it("accepts a later native release under its own approved decision", async () => {
+    await withDeployment({ nativeLogin: true, decision: "100", stopAtLock: true }, result => {
+      expect(result.approvalRecorded).toBe(true);
+      expect(result.lockCreated).toBe(true);
     });
   });
   it("refuses a public owner login policy before backup", async () => {
