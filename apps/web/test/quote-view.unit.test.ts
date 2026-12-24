@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../app/lib/project-view";
-import { type Quote, freeTitle, isRenewal, leftOut, newlyCounted, quotesFor, sameCustomer, wonDigits } from "../app/lib/quote-view";
+import { type Quote, freeTitle, isRenewal, leftOut, quotesFor, sameCustomer, wholeNumber } from "../app/lib/quote-view";
 import { suggestAccount } from "../app/v2/mail-candidate-review/review-client";
 
 const project = (id: string, name: string, customer?: string): Project => ({
@@ -40,18 +40,12 @@ describe("quote starting points", () => {
       .map(leftOut)).toEqual([true, false, false, false, false, false]);
   });
 
-  it("names the lines a new quote counts although the past one left them out, wherever they stand now", () => {
-    const line = (model: string, unitPrice: number | null, extra = {}) => ({ group: "", option: false, category: "", model, description: "", quantity: 1, listPrice: null, unitPrice, note: "", ...extra });
-    const past = [line("First", 10, { amount: 10 }), line("Left out", 500, { amount: null }), line("Last", 20, { amount: 20 })];
-    const named = (after: ReturnType<typeof line>[]) => newlyCounted(past, after).map(({ model, unitPrice }) => [model, unitPrice]);
-    expect(named([line("Left out", 400, { amount: 400 }), line("Last", 20, { amount: 20 })])).toEqual([["Left out", 400]]);
-    expect(named([line("First", 10), line("Left out", null), line("Last", 20)])).toEqual([]);
-    expect(named([line("First", 10), line("Last", 20)])).toEqual([]);
-    expect(named([line("Left out", 500, { option: true })])).toEqual([]);
+  it.each([["1500", 1500], ["1,500", 1500], [" ₩5,000 원 ", 5000], ["-5,000", -5000], ["0", 0]])("reads %j as %i", (typed, number) => {
+    expect(wholeNumber(typed)).toBe(number);
   });
 
-  it.each([["12-", "12"], ["-5,000", "-5000"], ["1-2-3원", "123"], ["1.5", "1.5"], ["", ""]])("reads the typed price %s as %s", (typed, digits) => {
-    expect(wonDigits(typed)).toBe(digits);
+  it.each(["", "1.5", "1,5", "1,50,000", "1e3", "12-", "1-2-3원", "1 500", "- 5"])("refuses %j instead of reading another number", typed => {
+    expect(wholeNumber(typed)).toBeNull();
   });
 });
 

@@ -118,7 +118,7 @@ export function MailReview({ canEdit, known }: { readonly canEdit: boolean; read
     {error && <p className="card notice warn" role="alert">{error}</p>}
     {view === "waiting" && canEdit && list.length > 0 && <p className="small count">보낸 회사와 이름이 같은 거래처가 하나뿐이면 미리 골라 둡니다. 맞는지 보고 확정해 주세요.</p>}
     {list.length === 0 ? <p className="card small">{query ? "찾는 메일이 없습니다." : view === "waiting" ? "확인할 메일이 없습니다." : "해당하는 메일이 없습니다."}</p>
-      : <ul className="rows">{list.slice(0, limit).map(mail => <MailRow key={`${mail.id}-${mail.review?.id ?? ""}`} mail={mail} accounts={data.accounts} canEdit={canEdit}
+      : <ul className="rows" inert={busy}>{list.slice(0, limit).map(mail => <MailRow key={`${mail.id}-${mail.review?.id ?? ""}`} mail={mail} accounts={data.accounts} canEdit={canEdit}
         suggested={suggestAccount(mail.senderCompany, known)} busy={busy} today={today} decide={(item, decision) => { void decide(item, decision); }} />)}</ul>}
     {list.length > limit && <button type="button" className="btn more-rows" onClick={() => setLimit(limit + PAGE)}>{Math.min(PAGE, list.length - limit)}건 더 보기 (남은 {list.length - limit}건)</button>}</>;
 }
