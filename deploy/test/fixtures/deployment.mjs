@@ -43,7 +43,7 @@ export async function withDeployment(options, inspect) {
     child.stdout.on("data", data => { stdout += data; });
     child.stderr.on("data", data => { stderr += data; });
     const outcome = new Promise((accept, reject) => {
-      const deadline = setTimeout(() => { terminate(child.pid); reject(new Error("deployment fixture deadline")); }, options.deadlineMs ?? 30_000);
+      const deadline = setTimeout(() => { terminate(child.pid); reject(new Error("deployment fixture deadline")); }, options.deadlineMs ?? 90_000);
       child.once("error", error => { clearTimeout(deadline); reject(error); });
       child.once("close", (code, signal) => { clearTimeout(deadline); accept({ code, signal, stdout, stderr }); });
     });

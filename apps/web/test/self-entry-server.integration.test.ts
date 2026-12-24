@@ -22,7 +22,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function fixture(loginEmail?: string) {
+async function fixture(loginEmail?: string, webEmailLogin = "1") {
   let now = 59_000;
   let record: OperatorAuthRecord = {
     generation: 1, enrolled: true, totpPending: false, passwordHash,
@@ -47,7 +47,7 @@ async function fixture(loginEmail?: string) {
     API_BASE_URL: apiOrigin, CRM_WEB_ORIGIN: webOrigin, WORKSPACE_ID: workspaceId,
     OPERATOR_PRINCIPAL_ID: principalId, AUTH_API_KEY: key, NODE_ENV: "test",
     CWOS_V2_OPERATOR_PROXY_SECRET: proxySecret,
-    CRM_EMAIL_LOGIN: "1",
+    CRM_EMAIL_LOGIN: webEmailLogin,
   };
   for (const [name, value] of Object.entries(source)) vi.stubEnv(name, value);
   const config = selfEntryConfiguration(source);
@@ -92,6 +92,14 @@ describe("CRM-owned web authentication against the real API", () => {
     expect(result.status).toBe(401);
     expect(result.headers.has("set-cookie")).toBe(false);
     expect(f.state().generation).toBe(1);
+  });
+
+  it("keeps OTP-only sign-in while the web opt-in is off", async () => {
+    const email = "owner@example.test";
+    const f = await fixture(email, "");
+    expect((await submitSelfEntry(f.request({ email, password }), f.config)).status).toBe(400);
+    expect(f.state().generation).toBe(1);
+    expect((await submitSelfEntry(f.request({ password, totp: "287082" }), f.config)).status).toBe(200);
   });
 
   it("limits email retries without extending the penalty or disabling recovery", async () => {

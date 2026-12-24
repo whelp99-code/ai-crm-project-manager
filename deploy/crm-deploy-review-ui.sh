@@ -571,8 +571,10 @@ async function main() {
   }
   if (loginPolicy) {
     if (pendingEnrollment) throw new Error("owner_enrollment_required");
-    const sourceTree = (await command("source_tree", "git", ["-C", repo, "rev-parse", `${target}^{tree}`])).toString().trim();
-    if (sourceTree !== "5c7f2ee86c870050cf6afab6e46d90b1c01124fe") throw new Error("source_pin_mismatch");
+    // Only a commit that passed review and was merged may roll; a local or open-PR commit is refused.
+    try {
+      await command("source_merged", "git", ["-C", repo, "merge-base", "--is-ancestor", target, "refs/remotes/origin/master"]);
+    } catch { throw new Error("target_not_merged"); }
     const policy = parseEnv(await privateText(loginPolicy));
     const email = policy.CWOS_V2_OPERATOR_LOGIN_EMAIL;
     if (policy.CRM_EMAIL_LOGIN !== "1" || !email || email.length > 254
@@ -779,7 +781,7 @@ try {
   await main();
 } catch (error) {
   const failedStage = stage;
-  const safeReason = /^(production_https_origins_required|owner_enrollment_required|new_bcrypt_enrollment_required|legacy_auth_state_must_be_preserved|environment_value_rejected|source_pin_mismatch|target_sha_required|target_marker_missing|target_not_descendant|sql_delta_refused|baseline_changed|dropin_changed|review_baseline_changed|review_config_missing|immutable_release_exists|private_file_required|database_profile_invalid|empty_dump|startup_timeout|startup_watch_ended|health_not_200|web_origin_not_ready|origin_rejection_failed|candidate_api_not_401|legacy_review_not_ready|runtime_process_unavailable|runtime_environment_mismatch|runtime_working_directory_mismatch|runtime_execution_mismatch|runtime_manifest_invalid|runtime_page_prerendered|path_whitespace_rejected|node22_required|[a-z0-9_]+_exit_(\d+|null))$/;
+  const safeReason = /^(production_https_origins_required|owner_enrollment_required|new_bcrypt_enrollment_required|legacy_auth_state_must_be_preserved|environment_value_rejected|source_pin_mismatch|target_sha_required|target_marker_missing|target_not_descendant|target_not_merged|sql_delta_refused|baseline_changed|dropin_changed|review_baseline_changed|review_config_missing|immutable_release_exists|private_file_required|database_profile_invalid|empty_dump|startup_timeout|startup_watch_ended|health_not_200|web_origin_not_ready|origin_rejection_failed|candidate_api_not_401|legacy_review_not_ready|runtime_process_unavailable|runtime_environment_mismatch|runtime_working_directory_mismatch|runtime_execution_mismatch|runtime_manifest_invalid|runtime_page_prerendered|path_whitespace_rejected|node22_required|[a-z0-9_]+_exit_(\d+|null))$/;
   const reason = interruptedSignal ? `interrupted_${interruptedSignal}`
     : typeof error?.message === "string" && (safeReason.test(error.message)
       || ["identity_not_ready", "runtime_database_identity_mismatch"].includes(error.message))

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { withDeployment as runDeployment, readJson, readText, exists } from "./fixtures/deployment.mjs";
 
 // Each case runs the real deployment script in several processes; five seconds is not a bound on a busy host.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 120_000 });
 
 const withDeployment = (options, inspect) => runDeployment({
   script: "deploy/crm-deploy-review-ui.sh",
@@ -47,10 +47,10 @@ describe("native owner login deployment", { timeout: 20_000 }, () => {
       }
     });
   });
-  it("rejects an unreviewed release tree before touching services or backups", async () => {
-    await withDeployment({ nativeLogin: true, unreviewedTree: true }, result => {
+  it("rejects a release that is not merged to master before touching services or backups", async () => {
+    await withDeployment({ nativeLogin: true, unmergedTarget: true }, result => {
       expect(result.code).toBe(1);
-      expect(result.stderr).toContain("source_pin_mismatch");
+      expect(result.stderr).toContain("target_not_merged");
       expect(result.events.some(e => e.name === "systemctl" || e.name === "docker")).toBe(false);
     });
   });

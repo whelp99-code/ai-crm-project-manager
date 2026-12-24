@@ -102,15 +102,13 @@ async function main() {
       ...(fixture.nativeLogin ? ["bf7640d217ff7170dbc132af88eacc4a3dac0125"] : []),
       "1cf5388202c01ce6ddaf2796cbefc10c47e0e4bf", "e91bb512a2783918fd0c8b84c9e91660df348d96"];
     if (operation === "rev-parse" && values.length === 1) {
-      if (fixture.nativeLogin && values[0] === `${fixture.target}^{tree}`) {
-        process.stdout.write(fixture.unreviewedTree ? "0".repeat(40) : "5c7f2ee86c870050cf6afab6e46d90b1c01124fe");
-        return 0;
-      }
       const revision = values[0].replace(/\^\{commit\}$/, "");
       if (!commits.includes(revision)) return 128;
       process.stdout.write((fixture.sourceMismatch ? "0".repeat(40) : revision) + "\n");
       return 0;
     }
+    if (operation === "merge-base" && values[0] === "--is-ancestor"
+      && commits.includes(values[1]) && values[2] === "refs/remotes/origin/master") return fixture.unmergedTarget ? 1 : 0;
     if (operation === "merge-base" && values[0] === "--is-ancestor"
       && commits.includes(values[1]) && commits.includes(values[2])) return fixture.sourceUnrelated ? 1 : 0;
     if (operation === "diff" && values[0] === "--exit-code"
