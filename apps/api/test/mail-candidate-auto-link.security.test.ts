@@ -8,6 +8,9 @@ const principalId = "auto-link-writer";
 const key = "auto-link-writer-key-0123456789abcdef";
 const owner: V2Actor = { workspaceId, principalId: "auto-link-owner", kind: "human", stepUpVerified: true };
 const url = "/api/cwos/v2/mail-candidates/auto-link";
+const mapUrl = "/api/cwos/v2/mail-candidates/auto-map";
+/** Engagements the workspace has, with the accounts listed as parties. */
+const parties: Record<string, readonly string[]> = { "eng-acme": ["acct-acme"], "eng-other": ["acct-other"] };
 const headers = (idempotencyKey: string) => ({ "x-api-key": key, "x-workspace-id": workspaceId, "x-principal-id": principalId,
   "x-principal-kind": "service", "idempotency-key": idempotencyKey, "content-type": "application/json" });
 
@@ -27,7 +30,9 @@ async function fixture(senderAccounts?: ReadonlyMap<string, string>) {
     async query<T>() { return { rows: [] as T[], rowCount: 0 }; },
     async withWorkspaceScope<T>(_scope: string, fn: (db: V2PgQueryable) => Promise<T>) {
       return fn({ async query<R>(_sql: string, values?: readonly unknown[]) {
-        const rows = values?.[1] === "acct-acme" ? [{ id: "acct-acme" }] : [];
+        const id = String(values?.[1]);
+        const engagement = Object.hasOwn(parties, id) ? parties[id] : undefined;
+        const rows = engagement ? [{ party: engagement.includes(String(values?.[2])) }] : id === "acct-acme" ? [{ id }] : [];
         return { rows: rows as R[], rowCount: rows.length };
       } });
     },
@@ -78,23 +83,55 @@ describe("Mail candidate auto-link", () => {
     } finally { await f.app.close(); }
   });
 
+  it("maps linked mail to one project of the account, and replays the same request", async () => {
+    const f = await fixture(admitted);
+    try {
+      await f.app.inject({ method: "POST", url, headers: headers("link"), payload: { expectedVersion: 5, candidateId: f.candidateId, senderDomain: "acme.test" } });
+      const payload = { expectedVersion: 6, candidateId: f.candidateId, engagementId: "eng-acme" };
+      const first = await f.app.inject({ method: "POST", url: mapUrl, headers: headers("map"), payload });
+      expect(first.json()).toMatchObject({ runtimeVersion: 7, workLink: { workItemId: "eng-acme", linkStatus: "ACTIVE", linkedByPrincipalId: principalId } });
+      expect((await f.app.inject({ method: "POST", url: mapUrl, headers: headers("map"), payload })).statusCode).toBe(200);
+      const again = await f.app.inject({ method: "POST", url: mapUrl, headers: headers("map-2"), payload: { ...payload, expectedVersion: 7 } });
+      expect(again.json()).toMatchObject({ error: "MAIL_ALREADY_MAPPED" });
+      expect((await f.runtime.read(workspaceId)).state.inbox.mailWorkLinks).toHaveLength(1);
+    } finally { await f.app.close(); }
+  });
+
+  it.each([
+    ["mail without an account link", false, "eng-acme", 400, "MAIL_CANDIDATE_REVIEW_NOT_ACTIVE"],
+    ["a project the account is not a party of", true, "eng-other", 409, "ENGAGEMENT_PARTY_MISMATCH"],
+    ["a project the workspace does not have", true, "eng-gone", 404, "ENGAGEMENT_NOT_FOUND"],
+  ] as const)("refuses to map %s without writing", async (_name, linked, engagementId, statusCode, error) => {
+    const f = await fixture(admitted);
+    try {
+      if (linked) await f.app.inject({ method: "POST", url, headers: headers("link"), payload: { expectedVersion: 5, candidateId: f.candidateId, senderDomain: "acme.test" } });
+      const before = await f.runtime.read(workspaceId);
+      const response = await f.app.inject({ method: "POST", url: mapUrl, headers: headers("map"), payload: { expectedVersion: before.version, candidateId: f.candidateId, engagementId } });
+      expect(response.json()).toMatchObject({ error });
+      expect(response.statusCode).toBe(statusCode);
+      expect(await f.runtime.read(workspaceId)).toEqual(before);
+    } finally { await f.app.close(); }
+  });
+
   it("stays closed for a writer without an approved list", async () => {
     const f = await fixture();
     try {
       const response = await f.app.inject({ method: "POST", url, headers: headers("closed"), payload: { expectedVersion: 5, candidateId: f.candidateId, senderDomain: "acme.test" } });
       expect(response.statusCode).toBe(403);
       expect(response.json()).toMatchObject({ error: "MAIL_CANDIDATE_CREATE_ONLY" });
+      const mapped = await f.app.inject({ method: "POST", url: mapUrl, headers: headers("closed-map"), payload: { expectedVersion: 5, candidateId: f.candidateId, engagementId: "eng-acme" } });
+      expect(mapped.json()).toMatchObject({ error: "MAIL_CANDIDATE_CREATE_ONLY" });
     } finally { await f.app.close(); }
   });
 
-  it("is not reachable through the generic command route", async () => {
+  it.each(["mail.candidate.autoLink", "mail.candidate.autoMap"])("does not expose %s through the generic command route", async (command) => {
     const store = new InMemoryCwosV2StateStore();
     const app = createApp({ authApiKey: key, customerWorkOsV2Profile: "test", customerWorkOsV2Store: store,
       customerWorkOsV2MachineBinding: { workspaceId, principalId, kind: "service" } });
     await app.ready();
     try {
       const response = await app.inject({ method: "POST", url: "/api/cwos/v2/commands", headers: headers("generic"),
-        payload: { command: "mail.candidate.autoLink", expectedVersion: 0, payload: { candidateId: "x", accountId: "acct-acme" } } });
+        payload: { command, expectedVersion: 0, payload: { candidateId: "x", accountId: "acct-acme" } } });
       expect(response.json()).toMatchObject({ error: "TRUSTED_REVIEW_ROUTE_REQUIRED" });
     } finally { await app.close(); }
   });
