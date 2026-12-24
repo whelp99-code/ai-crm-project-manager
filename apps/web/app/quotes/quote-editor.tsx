@@ -21,7 +21,7 @@ function NumberInput({ id, value, onChange, hint, valid = () => true, required =
   const [editing, setEditing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const number = wholeNumber(value);
-  const refused = value.trim() !== "" && (number === null || !valid(number));
+  const refused = value.trim() === "" ? required && value !== "" : number === null || !valid(number);
   useEffect(() => { input.current?.setCustomValidity(refused ? hint : ""); }, [refused, hint]);
   return <input ref={input} id={id} className="num" inputMode="numeric" required={required} placeholder={placeholder} title={hint} aria-invalid={refused || undefined}
     value={editing || refused || number === null ? value : number.toLocaleString("ko-KR")} onChange={event => onChange(event.target.value)}
