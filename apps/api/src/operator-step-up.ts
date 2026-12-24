@@ -7,6 +7,9 @@ import {
 import type { OperatorAuthStore } from "./operator-auth-store.js";
 
 const COOKIE = "cwos_operator_stepup";
+const SESSION_MS = 8 * 60 * 60_000;
+/** Writes outside the long-session routes need a password entered within this window. */
+const RECENT_LOGIN_MS = 5 * 60_000;
 const credentialsSchema = z.object({
   password: z.string().min(1).max(200),
   totp: z.string().regex(/^\d{6}$/),
@@ -63,12 +66,12 @@ export class OperatorStepUpService {
       throw new Error("[OPERATOR_VIEWER_SCOPE_INVALID] distinct viewer principal required");
     }
     this.now = options.now ?? Date.now;
-    this.ttlMs = options.ttlMs ?? 300_000;
+    this.ttlMs = options.ttlMs ?? SESSION_MS;
     if (options.proxySecret !== undefined && options.proxySecret.length < 32) {
       throw new Error("Operator proxy key must contain at least 32 characters");
     }
-    if (!Number.isSafeInteger(this.ttlMs) || this.ttlMs <= 0 || this.ttlMs > 300_000) {
-      throw new Error("[OPERATOR_AUTH_TTL_INVALID] proof must expire within five minutes");
+    if (!Number.isSafeInteger(this.ttlMs) || this.ttlMs <= 0 || this.ttlMs > SESSION_MS) {
+      throw new Error("[OPERATOR_AUTH_TTL_INVALID] proof must expire within eight hours");
     }
   }
 
@@ -167,17 +170,24 @@ export class OperatorStepUpService {
     readonly cookieHeader: string | undefined;
     readonly csrfHeader: string | undefined;
     readonly method: string;
+    readonly longSession?: boolean;
   }): true {
     const proof = this.verify(input.cookieHeader);
     if (input.method !== "GET" && input.method !== "HEAD") {
       if (proof.role === "viewer") throw new OperatorStepUpError("VIEWER_WRITE_FORBIDDEN", 403);
       this.checkCsrf(input.csrfHeader, proof.csrf);
+      if (!input.longSession && !this.recent(proof)) throw new OperatorStepUpError("OPERATOR_PROOF_EXPIRED", 401);
     }
     return true;
   }
 
-  sessionRole(cookieHeader: string | undefined): "owner" | "viewer" {
-    return this.verify(cookieHeader).role;
+  session(cookieHeader: string | undefined): { role: "owner" | "viewer"; recentLogin: boolean } {
+    const proof = this.verify(cookieHeader);
+    return { role: proof.role, recentLogin: this.recent(proof) };
+  }
+
+  private recent(proof: { authenticatedAt: number }): boolean {
+    return this.now() - proof.authenticatedAt < RECENT_LOGIN_MS;
   }
 
   private storeFor(role: "owner" | "viewer"): OperatorAuthStore {

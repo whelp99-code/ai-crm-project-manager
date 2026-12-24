@@ -1,8 +1,8 @@
 .page {
-  --border: #ccd7d1;
-  --muted: #526159;
-  --focus: #f0a43a;
-  --green: #176b47;
+  --border: var(--line);
+  --muted: var(--ink-2);
+  --focus: var(--primary);
+  --green: var(--primary);
   display: grid;
   gap: 24px;
 }
@@ -21,7 +21,7 @@
 .page button:disabled { opacity: .55; cursor: default; }
 .page :is(input,select,textarea,button):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .muted { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-.error { color: #a53b32; padding: 16px; border: 1px solid var(--border); border-radius: 6px; }
+.error { color: var(--bad); padding: 16px; border: 1px solid var(--border); border-radius: 6px; }
 .changed { background: #fff8e8; border-color: #c9a566; }
 .page fieldset { border: 1px solid var(--border); border-radius: 6px; padding: 16px; min-width: 0; }
 .page label.checkbox { display: flex; align-items: center; min-height: 44px; gap: 12px; }

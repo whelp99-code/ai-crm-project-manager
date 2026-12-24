@@ -2,11 +2,9 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { normalizeAccountName } from "@ai-crm/domain/customer-work-os-core";
 import { CustomerWorkOsV2Error, type V2Actor } from "@ai-crm/domain/customer-work-os-v2";
-import { v2Hash, type V2PgQueryable } from "./customer-work-os-v2-runtime-core.js";
-import { assertV2ActorCanCommand } from "./customer-work-os-v2-runtime-commands.js";
-import { PgCwosV2StateStore } from "./customer-work-os-v2-runtime-store.js";
+import type { V2PgQueryable } from "./customer-work-os-v2-runtime-core.js";
+import { commitOwnerChange } from "./customer-work-os-v2-owner-change.js";
 
-const command = "account.create";
 const DOMAIN_REF = "mail-domain://";
 // Anyone can hold an address here, so the domain never identifies one company.
 const SHARED_MAIL_DOMAINS = new Set([
@@ -72,52 +70,22 @@ export async function assertEngagementParty(
 
 /** Call inside one workspace-scoped transaction: the account and its audit event commit together. */
 export async function createAccount(db: V2PgQueryable, actor: V2Actor, key: string, input: AccountInput) {
-  const { workspaceId, principalId } = actor;
-  const requestHash = v2Hash({ actor, command, input });
-  // Take the runtime's lock before loading the snapshot, including on concurrent retries.
-  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [workspaceId]);
-  const store = new PgCwosV2StateStore({
-    query: db.query.bind(db),
-    withWorkspaceScope: async (scope, fn) => {
-      if (scope !== workspaceId) throw new CustomerWorkOsV2Error("CROSS_WORKSPACE", "invalid account scope");
-      return fn(db);
+  const { workspaceId } = actor;
+  const operationId = `account-${randomUUID()}`;
+  return commitOwnerChange<RegisteredAccount>(db, actor, key, {
+    command: "account.create", input, statusCode: 201, operationId,
+    resultFor: id => ({
+      id, name: input.name, kinds: input.kinds, status: "active", mailDomain: input.mailDomain ?? null,
+    }),
+    apply: async () => {
+      if (input.mailDomain && (await listAccounts(db, workspaceId)).some(item => item.mailDomain === input.mailDomain)) {
+        throw new CustomerWorkOsV2Error("MAIL_DOMAIN_ALREADY_REGISTERED", "sender domain already belongs to an account");
+      }
+      const inserted = await db.query(`INSERT INTO cwos_accounts(id,workspace_id,name,normalized_name,kinds,status,version,source_ref)
+        VALUES ($1,$2::uuid,$3,$4,$5::jsonb,'active',1,$6) ON CONFLICT (workspace_id, normalized_name) DO NOTHING`,
+      [operationId, workspaceId, input.name, normalizeAccountName(input.name), JSON.stringify(input.kinds),
+        input.mailDomain ? DOMAIN_REF + input.mailDomain : null]);
+      if (inserted.rowCount !== 1) throw new CustomerWorkOsV2Error("ACCOUNT_ALREADY_EXISTS", "account name already exists");
     },
   });
-  const current = await store.load(workspaceId);
-  if (!current) throw new CustomerWorkOsV2Error("BOOTSTRAP_REQUIRED", "operator membership required");
-  assertV2ActorCanCommand(current.state, actor, command, input);
-  const resultFor = (id: string): RegisteredAccount => ({
-    id, name: input.name, kinds: input.kinds, status: "active", mailDomain: input.mailDomain ?? null,
-  });
-  const [prior] = (await db.query<{ operation_id: string; request_hash: string; result_hash: string }>(
-    `SELECT operation_id,request_hash,result_hash FROM cwos_v2_audit_events
-      WHERE workspace_id=$1 AND idempotency_key=$2`, [workspaceId, key],
-  )).rows;
-  if (prior) {
-    if (prior.request_hash !== requestHash) {
-      throw new CustomerWorkOsV2Error("IDEMPOTENCY_CONFLICT", "key already used for another request");
-    }
-    // The operation id is the account id, so replay survives the runtime's 500-result window.
-    const result = resultFor(prior.operation_id);
-    if (v2Hash(result) !== prior.result_hash) throw new CustomerWorkOsV2Error("AUDIT_CHAIN_MISMATCH", "result mismatch");
-    return result;
-  }
-  if (input.mailDomain && (await listAccounts(db, workspaceId)).some(item => item.mailDomain === input.mailDomain)) {
-    throw new CustomerWorkOsV2Error("MAIL_DOMAIN_ALREADY_REGISTERED", "sender domain already belongs to an account");
-  }
-  const result = resultFor(`account-${randomUUID()}`);
-  const inserted = await db.query(`INSERT INTO cwos_accounts(id,workspace_id,name,normalized_name,kinds,status,version,source_ref)
-    VALUES ($1,$2::uuid,$3,$4,$5::jsonb,$6,1,$7) ON CONFLICT (workspace_id, normalized_name) DO NOTHING`,
-  [result.id, workspaceId, result.name, normalizeAccountName(result.name), JSON.stringify(result.kinds), result.status,
-    input.mailDomain ? DOMAIN_REF + input.mailDomain : null]);
-  if (inserted.rowCount !== 1) throw new CustomerWorkOsV2Error("ACCOUNT_ALREADY_EXISTS", "account name already exists");
-  const createdAt = new Date().toISOString();
-  await store.compareAndSwap(workspaceId, current.version, {
-    ...current, updatedAt: createdAt, updatedByPrincipalId: principalId,
-    idempotency: [...current.idempotency, { key, requestHash, statusCode: 201, result, createdAt }].slice(-500),
-  }, {
-    workspaceId, operationId: result.id, principalId, command, idempotencyKey: key, requestHash,
-    beforeStateHash: current.stateHash, afterStateHash: current.stateHash, resultHash: v2Hash(result), createdAt,
-  });
-  return result;
 }

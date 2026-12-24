@@ -1,11 +1,9 @@
 .review {
-  --surface: #fff;
-  --ink: #17221d;
-  --muted: #526159;
-  --border: #ccd7d1;
-  --accent: #176b47;
-  --focus: #f0a43a;
-  --danger: #a53b32;
+  --muted: var(--ink-2);
+  --border: var(--line);
+  --accent: var(--primary);
+  --focus: var(--primary);
+  --danger: var(--bad);
   overflow-wrap: anywhere;
 }
 .review button, .review select, .review input {
@@ -19,14 +17,14 @@
   padding: 8px 12px;
 }
 .review button { cursor: pointer; transition: background 100ms ease-out; }
-.review button:hover:not(:disabled) { background: #f4f7f5; }
-.review button:active:not(:disabled) { background: #dcebe3; }
+.review button:hover:not(:disabled) { background: var(--surface-2); }
+.review button:active:not(:disabled) { background: var(--primary-wash); }
 .review button:disabled { cursor: not-allowed; opacity: .55; }
 .review button:focus-visible, .review select:focus-visible, .review input:focus-visible {
   outline: 3px solid var(--focus); outline-offset: 3px;
 }
 .review button.primary { color: var(--surface); background: var(--accent); }
-.review button.primary:hover:not(:disabled) { background: #153e2d; }
+.review button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 85%, var(--ink)); }
 .session, .cardHeading, .toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .session { margin-bottom: 24px; }
 .session h2 { margin-bottom: 8px; }

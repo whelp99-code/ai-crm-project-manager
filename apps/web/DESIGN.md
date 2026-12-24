@@ -1,25 +1,25 @@
-# CRM owner review design
+# CRM design
 
 ## 1. Atmosphere and identity
-Extend the existing Korean operating room, not a new dashboard: green header,
-gold focus, pale background and white bordered review panels. Source evidence
-and one owner's decision are the visual priority.
+A quiet Korean business CRM for one owner. The project list answers four questions per row without a click:
+which project, what happened last, what comes next and whose turn it is, and how much money is open.
+It shares its tokens with the owner dashboard, so both read as one product.
 
 ## 2. Color
-Existing layout tokens: background #f4f7f5, surface #fff, ink #17221d,
-muted #526159, border #ccd7d1, green #176b47, header #153e2d,
-focus #f0a43a, error #a53b32. Scope these as CSS custom properties in
-the candidate review module; preserve shared shell appearance.
+Tokens live in `app/crm.css` as `light-dark()` pairs: --bg, --side (navigation), --surface, --surface-2, --ink, --ink-2
+(secondary text and control borders), --line, --primary, --on-primary, --primary-wash, --warn, --bad. Color marks actions,
+the current stage and things that need attention, never decoration. Page modules map their local names to these tokens.
 
 ## 3. Typography
-Inherit Inter/Pretendard/system sans. Existing body16px/1.65, metadata14px,
-card heading20px, page heading clamp28–42px. No remote font/assets.
+Pretendard Variable, served from `app/fonts` (SIL OFL), then the system Korean stack. Body 16px/1.6, page title 1.75rem
+(1.5rem under 640px), group title 1.25rem, card title 1.0625rem, small text .875rem. Tabular numerals on amounts and dates.
 
 ## 4. Spacing and layout
-Reuse max1160px shell with16px mobile gutters. Single document scroll.
-Review queue: cards, evidence metadata, labeled controls, decision history.
-Use8/12/16/24px spacing,10px panel radius, min44px controls. At390px
-controls stack and long source locators wrap; no horizontal scroll.
+Spacing 4/8/12/16/24/40px, panel radius 12px, control radius 8px, controls at least 44px high (38px inside a segmented control).
+Layout: app shell with a 15rem sticky side navigation; under 900px it becomes a sticky top bar. Scroll owner: the document.
+Layout: project list as rows of four columns, or a five-column board by stage; under 1180px two columns, under 640px one.
+Layout: project detail as a stage strip, then 7/5 columns: next action and records on the left, summary and contacts on the right.
+No page scrolls sideways at 390px. Login, mail review, account and quote pages keep their single-column panels.
 
 ## 5. Components
 Reuse shell, panel, stack, status-row, status and meta classes.
@@ -43,16 +43,31 @@ OTP action in the same card. The server never pre-fills the operator address.
 | Ready / expired | Email and password, expiry alert if needed | Submit once or switch to OTP and clear secrets |
 | Pending | Locked controls and progress | One POST, bounded by 10 seconds |
 | Denied / unavailable | Keep ID, clear password, show retry guidance | Edit and resubmit |
-| Admitted | Leave login | Open protected mail review |
+| Admitted | Leave login | Open the project list |
+
+### Projects, to-dos and customers
+Stages are 문의, 제안, 계약, 수행, 청구, 완료, with 보류 and 실패 apart. Money is shown beside the stage, not as a stage.
+A search covers every group, previous project names and other names of a company.
+
+| State | Display and action | Request and exit |
+| --- | --- | --- |
+| Read failed | Says the data could not be read and that nothing changed | Reload |
+| Nothing found | Says so and names what can be searched | Edit the search |
+| No customer, amount or record | "확인 필요" in place of the value, never zero | Edit the project |
+| Quiet for over 30 days | Days since the last record, in the warning color | A new record |
+| Saving | Locked button | One POST with an idempotency key, bounded by 15 seconds |
+| Changed elsewhere (409) | Keeps the typed values and explains the conflict | Reload and edit again |
+| Result unknown | Says the save is unconfirmed and that a retry is safe | Same key again |
+| Session ended | Keeps the typed values and asks for a login in a new window | Retry |
+| Viewer account | No edit controls | None |
 
 ## 6. Motion and interaction
 No decorative animation; retain instant native selection and clear disabled
 pending state. Subtle100ms background transition only, reduced-motion
-disables transition. Keyboard focus uses existing gold outline.
+disables transition. Keyboard focus uses a 2px primary outline.
 
 ## 7. Depth and surface
-Borders-only, matching existing layout. White panels on pale background,
-10px card and6px control radii; no new shadows or decorative gradients.
+Borders only. White cards on a near-white page; the pressed segment of a segmented control carries the only shadow.
 
 ## 8. Accessibility and accepted constraints
 Korean labels for every input/select, semantic buttons/links, polite result

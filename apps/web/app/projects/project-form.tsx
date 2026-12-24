@@ -1,0 +1,61 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useRef, useState } from "react";
+import { type Account, type Project, HOLDER_LABEL, STAGE_OPTIONS, nextOf, projectPath, stageOf } from "../lib/project-view";
+import { sendProjectChange } from "../project-client";
+
+export function ProjectForm({ project, accounts }: { readonly project?: Project; readonly accounts?: readonly Account[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const sent = useRef({ body: "", key: "" });
+  const next = project && nextOf(project);
+  const stage = project ? STAGE_OPTIONS.find(([, label]) => label === stageOf(project))?.[0] : "INQUIRY";
+  const cancel = project ? projectPath(project) : "/projects";
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const fields = new FormData(event.currentTarget);
+    const value = (name: string) => String(fields.get(name) ?? "").trim() || null;
+    const change = {
+      ...(project ? { action: "update", id: project.id, expectedVersion: project.version }
+        : { action: "create", customerId: value("customer"), viaId: value("via") }),
+      name: value("name"), stage: value("stage"), nextAction: value("next"), holder: value("holder"),
+      dueOn: value("next") ? value("due") : null, note: value("note"),
+    };
+    const body = JSON.stringify(change);
+    if (sent.current.body !== body) sent.current = { body, key: crypto.randomUUID() };
+    setBusy(true); setError("");
+    try {
+      const id = await sendProjectChange(change, sent.current.key);
+      router.push(`/projects/${encodeURIComponent(id)}`);
+      router.refresh();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "저장하지 못했습니다.");
+      setBusy(false);
+    }
+  }
+  return <form className="card form" onSubmit={submit}>
+    <div className="field"><label htmlFor="name">프로젝트 이름</label>
+      <input id="name" name="name" required maxLength={200} defaultValue={project?.name} placeholder="고객사, 제품, 업무 순서로" /></div>
+    {accounts && <div className="pair">
+      <div className="field"><label htmlFor="customer">고객사</label><select id="customer" name="customer" required defaultValue="">
+        <option value="" disabled>고르기</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select>
+        <p className="small">목록에 없으면 <Link href="/v2/accounts">거래처를 먼저 등록</Link>해 주세요.</p></div>
+      <div className="field"><label htmlFor="via">거쳐 가는 회사 (선택)</label><select id="via" name="via" defaultValue="">
+        <option value="">직접 거래</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select></div></div>}
+    <div className="pair">
+      <div className="field"><label htmlFor="stage">단계</label><select id="stage" name="stage" defaultValue={stage}>
+        {STAGE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+      <div className="field"><label htmlFor="holder">누구 차례</label><select id="holder" name="holder" defaultValue={next?.holder ?? "us"}>
+        {Object.entries(HOLDER_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div></div>
+    <div className="field"><label htmlFor="next">다음 할 일</label><input id="next" name="next" maxLength={500} defaultValue={next?.text} />
+      <p className="small">비워 두고 저장하면 남은 일이 없는 것으로 표시합니다.</p></div>
+    <div className="field"><label htmlFor="due">기한 (선택)</label><input id="due" name="due" type="date" defaultValue={next?.dueOn ?? ""} /></div>
+    <div className="field"><label htmlFor="note">메모</label><textarea id="note" name="note" rows={4} maxLength={4000} defaultValue={project?.note ?? ""} /></div>
+    {error && <p className="warn" role="alert">{error}</p>}
+    <div className="actions"><button className="btn primary" disabled={busy}>{busy ? "저장 중" : "저장"}</button>
+      <Link className="btn" href={cancel}>취소</Link></div></form>;
+}

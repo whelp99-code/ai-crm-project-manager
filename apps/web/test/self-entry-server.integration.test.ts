@@ -67,7 +67,7 @@ describe("CRM-owned web authentication against the real API", () => {
     const login = await submitSelfEntry(f.request({ email: " Owner@Example.test ", password }), f.config);
     expect(login.status).toBe(200);
     expect(await (await verifySelfEntry(f.cookieOf(login), f.config)).json())
-      .toEqual({ authenticated: true, role: "owner" });
+      .toEqual({ authenticated: true, role: "owner", recentLogin: true });
     expect((await verifySelfEntry(f.cookieOf(previous), f.config)).status).toBe(401);
     expect((await submitSelfEntry(f.request({ password, totp: "287082" }), f.config)).status).toBe(401);
     expect(login.headers.get("set-cookie")).not.toContain("example.test");
@@ -121,7 +121,7 @@ describe("CRM-owned web authentication against the real API", () => {
     expect(login.status).toBe(200);
     expect(await login.json()).toEqual({ authenticated: true });
     const setCookie = login.headers.getSetCookie()[0] ?? "";
-    expect(setCookie).toContain("Path=/; HttpOnly; SameSite=Strict; Max-Age=300");
+    expect(setCookie).toContain("Path=/; HttpOnly; SameSite=Strict; Max-Age=28800");
     expect(setCookie).not.toContain(password);
     expect(setCookie).not.toContain(f.state().totpSecret);
     const admitted = await middleware(new NextRequest(`${webOrigin}/v2/mail-candidate-review`,

@@ -34,10 +34,13 @@ describe("G003 web shell surface contracts (E2E-S0-01 static)", () => {
     expect(src).toContain("작업실을 사용할 수 없습니다");
   });
 
-  it("layout links /work and /approvals", () => {
-    const src = read("layout.tsx");
-    expect(src).toContain('href="/work"');
-    expect(src).toContain('href="/approvals"');
+  it("menu opens the project pages and the guide keeps /work and /approvals reachable", () => {
+    expect(read("layout.tsx")).toContain("<SiteNav />");
+    const menu = read("site-nav.tsx");
+    for (const path of ["/projects", "/todo", "/customers", "/guide"]) expect(menu).toContain(`"${path}"`);
+    const guide = read("guide/page.tsx");
+    expect(guide).toContain('href="/work"');
+    expect(guide).toContain('href="/approvals"');
   });
 
   it("360 page create-work posts only to agent commands with resourceBinding", () => {

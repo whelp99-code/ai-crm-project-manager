@@ -8,6 +8,7 @@ test("native browser login requires Origin and CSRF logout and rejects the old p
   const candidateResponse = page.waitForResponse(response =>
     new URL(response.url()).pathname === "/api/cwos/v2/mail-candidate-review");
   await loginOwner(page);
+  await page.goto("/v2/mail-candidate-review");
   await candidateResponse;
   await expect(page.getByRole("heading", { name: "메일 후보 검토", exact: true })).toBeVisible();
   await expect(page.locator("p[role=alert]")).toBeVisible();
