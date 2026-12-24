@@ -99,7 +99,7 @@ async function main() {
     if (args[0] !== "-C" || args[1] !== join(root, "source")) throw new Error("sandbox Git only");
     const [operation, ...values] = args.slice(2);
     const commits = [fixture.target, fixture.contenderTarget,
-      ...(fixture.nativeLogin ? ["c4da6c0a92fd1dfea94238e888773a038fc8d8ad"] : []),
+      ...(fixture.nativeLogin ? ["ccf07881cf6f46553276f2d47482ff835f790c31"] : []),
       "1cf5388202c01ce6ddaf2796cbefc10c47e0e4bf", "e91bb512a2783918fd0c8b84c9e91660df348d96"];
     if (operation === "rev-parse" && values.length === 1) {
       const revision = values[0].replace(/\^\{commit\}$/, "");

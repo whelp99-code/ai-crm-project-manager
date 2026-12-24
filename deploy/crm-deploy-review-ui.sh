@@ -74,7 +74,7 @@ import { parseEnv } from "node:util";
 
 const target = process.env.CRM_TARGET_SHA;
 const loginPolicy = process.env.CRM_LOGIN_ID_FILE;
-const baseline = loginPolicy ? "c4da6c0a92fd1dfea94238e888773a038fc8d8ad" : "e91bb512a2783918fd0c8b84c9e91660df348d96";
+const baseline = loginPolicy ? "ccf07881cf6f46553276f2d47482ff835f790c31" : "e91bb512a2783918fd0c8b84c9e91660df348d96";
 const masterPin = "1cf5388202c01ce6ddaf2796cbefc10c47e0e4bf";
 const home = process.env.HOME;
 const root = process.env.CRM_STATE_ROOT || join(home, ".local/share/core5");

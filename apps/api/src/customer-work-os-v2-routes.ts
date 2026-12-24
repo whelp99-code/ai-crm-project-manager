@@ -20,6 +20,7 @@ import {
 import { readNormalizedBusinessProjection } from "./customer-work-os-v2-normalized-projection.js";
 import { OperatorStepUpError, type OperatorStepUpService } from "./operator-step-up.js";
 import { accountCreateSchema, accountForSenderDomain, assertEngagementParty, createAccount, listAccounts } from "./customer-work-os-v2-accounts.js";
+import { changeProject, listProjects, projectChangeSchema } from "./customer-work-os-v2-projects.js";
 import { contractTermsSchema, renewalDraftRequestSchema } from "./customer-work-os-v2-document-schemas.js";
 
 export interface CustomerWorkOsV2ActorBinding {
@@ -197,7 +198,7 @@ function optionalHeader(request: FastifyRequest, name: string): string | undefin
 }
 
 /** Bind the CWOS actor from headers in dev, or from authenticated server config in API-key mode. */
-function actor(request: FastifyRequest, binding?: V2Actor, stepUp?: OperatorStepUpService): V2Actor {
+function actor(request: FastifyRequest, binding?: V2Actor, stepUp?: OperatorStepUpService, longSession = false): V2Actor {
   const claimedKind = header(request, "x-principal-kind") as PrincipalKind;
   if (!["human", "ai", "service"].includes(claimedKind)) {
     throw new CustomerWorkOsV2Error("INVALID_HEADER", "x-principal-kind is invalid");
@@ -230,7 +231,7 @@ function actor(request: FastifyRequest, binding?: V2Actor, stepUp?: OperatorStep
       ...binding,
       stepUpVerified: stepUp.authorize({
         cookieHeader: optionalHeader(request, "cookie"),
-        csrfHeader: optionalHeader(request, "x-csrf-token"), method: request.method,
+        csrfHeader: optionalHeader(request, "x-csrf-token"), method: request.method, longSession,
       }),
     } : { ...binding };
   }
@@ -661,7 +662,7 @@ export function registerCustomerWorkOsV2Routes(
 
   app.post("/api/cwos/v2/mail-candidate-review", async (request, reply) => {
     try {
-      const authenticatedActor = actor(request, options.actorBinding, options.operatorStepUp);
+      const authenticatedActor = actor(request, options.actorBinding, options.operatorStepUp, true);
       if (authenticatedActor.kind !== "human" || !authenticatedActor.stepUpVerified || !options.operatorStepUp) {
         throw new CustomerWorkOsV2Error("STEP_UP_REQUIRED", "fresh admitted operator proof is required");
       }
@@ -713,19 +714,19 @@ export function registerCustomerWorkOsV2Routes(
     } catch (error) { return sendKnownError(reply, error); }
   });
 
-  const accountScope = (request: FastifyRequest) => {
-    const authenticatedActor = actor(request, options.actorBinding, options.operatorStepUp);
+  const ownerScope = (request: FastifyRequest) => {
+    const authenticatedActor = actor(request, options.actorBinding, options.operatorStepUp, true);
     if (authenticatedActor.kind !== "human" || !authenticatedActor.stepUpVerified || !options.operatorStepUp) {
       throw new CustomerWorkOsV2Error("STEP_UP_REQUIRED", "fresh admitted operator proof is required");
     }
     const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
-    if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "workspace-scoped accounts require PostgreSQL");
+    if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "workspace-scoped rows require PostgreSQL");
     return { actor: authenticatedActor, run: pool.withWorkspaceScope.bind(pool) };
   };
 
   app.get("/api/cwos/v2/accounts", async (request, reply) => {
     try {
-      const scope = accountScope(request);
+      const scope = ownerScope(request);
       await runtime.readAuthorized(scope.actor);
       const accounts = await scope.run(scope.actor.workspaceId, db => listAccounts(db, scope.actor.workspaceId));
       return reply.status(200).send({ accounts });
@@ -734,12 +735,31 @@ export function registerCustomerWorkOsV2Routes(
 
   app.post("/api/cwos/v2/accounts", async (request, reply) => {
     try {
-      const scope = accountScope(request);
+      const scope = ownerScope(request);
       const parsed = accountCreateSchema.safeParse(request.body);
       if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid account registration");
       const key = header(request, "idempotency-key");
       const account = await scope.run(scope.actor.workspaceId, db => createAccount(db, scope.actor, key, parsed.data));
       return reply.status(201).send({ account });
+    } catch (error) { return sendKnownError(reply, error); }
+  });
+
+  app.get("/api/cwos/v2/projects", async (request, reply) => {
+    try {
+      const scope = ownerScope(request);
+      await runtime.readAuthorized(scope.actor);
+      return reply.status(200).send(await scope.run(scope.actor.workspaceId, db => listProjects(db, scope.actor.workspaceId)));
+    } catch (error) { return sendKnownError(reply, error); }
+  });
+
+  app.post("/api/cwos/v2/projects", async (request, reply) => {
+    try {
+      const scope = ownerScope(request);
+      const parsed = projectChangeSchema.safeParse(request.body);
+      if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid project change");
+      const key = header(request, "idempotency-key");
+      const project = await scope.run(scope.actor.workspaceId, db => changeProject(db, scope.actor, key, parsed.data));
+      return reply.status(parsed.data.action === "create" ? 201 : 200).send({ project });
     } catch (error) { return sendKnownError(reply, error); }
   });
 
@@ -787,7 +807,7 @@ export function registerCustomerWorkOsV2Routes(
 
   app.post("/api/cwos/v2/document-drafts", async (request, reply) => {
     try {
-      const owner = actor(request, options.actorBinding, options.operatorStepUp);
+      const owner = actor(request, options.actorBinding, options.operatorStepUp, true);
       if (owner.kind !== "human" || !owner.stepUpVerified || !options.operatorStepUp) {
         throw new CustomerWorkOsV2Error("STEP_UP_REQUIRED", "fresh admitted operator proof is required");
       }

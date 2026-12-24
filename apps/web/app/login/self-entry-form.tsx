@@ -75,7 +75,7 @@ export function SelfEntryForm({ expired, emailLogin }: Readonly<{ expired: boole
         redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000),
       });
       if (result.status === 200) {
-        window.location.assign("/v2/mail-candidate-review");
+        window.location.assign("/projects");
         return;
       }
       const data: unknown = await result.json();

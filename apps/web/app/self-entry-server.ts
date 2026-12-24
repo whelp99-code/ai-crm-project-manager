@@ -141,7 +141,7 @@ export async function submitSelfEntry(request: Request,
     const cookie = upstream.headers.get("set-cookie");
     const match = cookie?.match(/^cwos_operator_stepup=(v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+); Path=\/api\/cwos\/v2; HttpOnly; SameSite=Strict; Max-Age=(\d+)(; Secure)?$/);
     const maxAge = Number(match?.[2]);
-    if (!match?.[1] || !Number.isSafeInteger(maxAge) || maxAge < 1 || maxAge > 300
+    if (!match?.[1] || !Number.isSafeInteger(maxAge) || maxAge < 1 || maxAge > 28_800
       || (!config.localDevelopment && !match[3])) {
       return response(502, { error: "SESSION_RESPONSE_INVALID" });
     }
@@ -170,10 +170,10 @@ export async function verifySelfEntry(cookieHeader: string,
     const body: unknown = await upstream.json();
     if (body === null || typeof body !== "object" || !("authenticated" in body)
       || body.authenticated !== true || !("role" in body) || (body.role !== "owner" && body.role !== "viewer")
-      || Object.keys(body).length !== 2) {
+      || !("recentLogin" in body) || typeof body.recentLogin !== "boolean" || Object.keys(body).length !== 3) {
       return response(502, { error: "SESSION_RESPONSE_INVALID" });
     }
-    return response(200, { authenticated: true, role: body.role });
+    return response(200, { authenticated: true, role: body.role, recentLogin: body.recentLogin });
   } catch { return response(502, { error: "AUTHENTICATION_UNAVAILABLE" }); }
 }
 

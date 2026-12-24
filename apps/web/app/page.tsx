@@ -47,7 +47,7 @@ function Empty({ children }: Readonly<{ children: string }>) {
 }
 
 export default async function CustomerOverviewPage() {
-  if (process.env.CRM_REVIEW_UI === "1") redirect("/v2/mail-candidate-review");
+  if (process.env.CRM_REVIEW_UI === "1" || process.env.CRM_EMAIL_LOGIN === "1") redirect("/projects");
   const result = await loadOverview();
   if (!result.ok) {
     return (

@@ -17,7 +17,8 @@ test("review entry lists five native candidates and persists LINK then UNDO", as
   await expect(page).toHaveURL(new URL("/login", baseURL).toString());
   await loginOwner(page, { navigate: false });
   await page.goto("/");
-  await expect(page).toHaveURL(/\/v2\/mail-candidate-review$/);
+  await expect(page).toHaveURL(/\/projects$/);
+  await page.goto("/v2/mail-candidate-review");
   await expect(page.locator("article[aria-labelledby^=candidate-]")).toHaveCount(5);
   const candidate = page.locator('article[aria-labelledby="candidate-review-candidate-1"]');
   await expect(candidate.getByText("검토 대기", { exact: true })).toBeVisible();
@@ -59,6 +60,7 @@ test("review entry lists five native candidates and persists LINK then UNDO", as
 test("review mutations reject absent CSRF and foreign origin without changing state", async ({ page, baseURL }) => {
   if (!baseURL) throw new Error("review UI origin is required");
   await loginOwner(page);
+  await page.goto("/v2/mail-candidate-review");
   await expect(page.locator("article[aria-labelledby^=candidate-]")).toHaveCount(5);
   const before = await page.request.get("/api/cwos/v2/mail-candidate-review");
   const previous: { runtimeVersion: number; candidates: readonly unknown[] } = await before.json();
@@ -84,6 +86,7 @@ test.describe("candidate store isolation", () => {
   test("reset restores five pending candidates after a committed LINK", async ({ page, baseURL }) => {
     if (!baseURL) throw new Error("review UI origin is required");
     await loginOwner(page);
+    await page.goto("/v2/mail-candidate-review");
     await expect(page.locator("article[aria-labelledby^=candidate-]")).toHaveCount(5);
     const candidate = page.locator('article[aria-labelledby="candidate-review-candidate-1"]');
     await expect(candidate.getByText("검토 대기", { exact: true })).toBeVisible();

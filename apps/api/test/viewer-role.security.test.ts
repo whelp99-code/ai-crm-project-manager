@@ -118,7 +118,7 @@ describe("CRM viewer authorization", () => {
     expect(f.auth.authorize({ cookieHeader: proof.cookie, csrfHeader: undefined, method })).toBe(true);
     const session = await f.app.inject({ method: "GET", url: "/api/cwos/v2/operator-session", headers: proof.headers });
     expect(session.statusCode).toBe(200);
-    expect(session.json()).toEqual({ authenticated: true, role: "viewer" });
+    expect(session.json()).toEqual({ authenticated: true, role: "viewer", recentLogin: true });
     expect(f.ownerStore.read().generation).toBe(1);
     expect(f.viewerStore.read().generation).toBe(8);
   });
@@ -165,7 +165,7 @@ describe("CRM viewer authorization", () => {
     expect(await f.store.load(workspaceId)).toEqual(businessBefore);
     expect((await f.app.inject({ method: "GET", url: "/api/cwos/v2/operator-session", headers: viewer.headers })).statusCode).toBe(401);
     expect((await f.app.inject({ method: "GET", url: "/api/cwos/v2/operator-session", headers: owner.headers })).json())
-      .toEqual({ authenticated: true, role: "owner" });
+      .toEqual({ authenticated: true, role: "owner", recentLogin: true });
   });
 
   it.each([{ role: "viewer", principalId }, { role: "owner", principalId: viewerId }])(
@@ -330,7 +330,7 @@ describe("web viewer write boundaries", () => {
   it("continues to permit viewer job reads after authenticated session verification", async () => {
     for (const [name, value] of Object.entries({ API_BASE_URL: "http://127.0.0.1:4312", CRM_WEB_ORIGIN: "https://fixture.test",
       WORKSPACE_ID: workspaceId, OPERATOR_PRINCIPAL_ID: principalId, AUTH_API_KEY: key, NODE_ENV: "test" })) vi.stubEnv(name, value);
-    const fetchSpy = vi.fn().mockResolvedValueOnce(Response.json({ authenticated: true, role: "viewer" }))
+    const fetchSpy = vi.fn().mockResolvedValueOnce(Response.json({ authenticated: true, role: "viewer", recentLogin: true }))
       .mockResolvedValueOnce(Response.json({ job: { id: "job-1" } }));
     vi.stubGlobal("fetch", fetchSpy);
     const result = await jobGet(new Request("https://fixture.test/api/agent/jobs/job-1", { headers: { cookie: signed() } }),

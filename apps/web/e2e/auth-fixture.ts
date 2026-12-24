@@ -33,7 +33,7 @@ export async function loginOwner(
   await page.getByRole("button", { name: "다음: OTP 입력" }).click();
   await page.getByLabel("일회용 인증 코드 (OTP)", { exact: true }).fill(totp);
   await page.getByRole("button", { name: "CRM 들어가기" }).click();
-  await expect(page).toHaveURL(/\/v2\/mail-candidate-review$/);
+  await expect(page).toHaveURL(/\/projects$/);
 }
 
 export async function ownerCookie(page: Page): Promise<string> {
