@@ -29,7 +29,8 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
   const lines = rows.map(lineOf);
   const totals = quoteTotals(lines);
   const changes = base ? changesFrom(base.quote.lines, lines) : [];
-  const omitted = base?.quote.lines.filter(leftOut) ?? [];
+  /** Lines the past quote left out of its total and this one counts. Emptying the price takes a line off the list. */
+  const counted = base ? rows.filter(row => { const past = base.quote.lines[Number(row.key)]; return past && leftOut(past); }).map(lineOf).filter(amountOf) : [];
   const set = (key: string, next: Partial<Row>) => setRows(rows.map(row => row.key === key ? { ...row, ...next } : row));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,7 +84,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     <aside className="totals"><div className="card"><h2>합계</h2><dl className="facts"><dt>공급가</dt><dd className="num">{krw(totals.supplyKrw)}</dd><dt>부가세</dt><dd className="num">{krw(totals.vatKrw)}</dd>
       <dt>부가세 포함</dt><dd className="num"><strong>{krw(totals.grossKrw)}</strong></dd></dl>
       {base && <><h2>지난 견적과 비교</h2><p className="num">공급가 {signedKrw(totals.supplyKrw - base.quote.supplyKrw)}</p>
-        {omitted.length > 0 && <p className="small warn">지난 견적은 {omitted.map(line => `${line.model || line.description} ${krw(amountOf(line)!)}`).join(", ")}을 합계에 넣지 않았습니다. 이 견적에서는 합계에 들어갑니다. 넣지 않으려면 단가를 비워 주세요.</p>}
+        {counted.length > 0 && <p className="small warn">지난 견적의 합계에 빠져 있던 품목이 이 견적에는 들어갑니다: {counted.map(line => `${line.model || line.description} ${krw(amountOf(line)!)}`).join(", ")}. 넣지 않으려면 단가를 비워 주세요.</p>}
         <ul className="small changes">{changes.slice(0, 12).map((change, index) => <li key={index}>{change}</li>)}{changes.length > 12 && <li>그 밖에 {changes.length - 12}건</li>}</ul></>}</div>
       <div className="save">{error && <p className="warn" role="alert">{error}</p>}
       <div className="actions"><p className="save-total num"><span className="small">부가세 포함</span> <strong>{krw(totals.grossKrw)}</strong></p><button className="btn primary" disabled={busy}>{busy ? "저장 중" : "저장"}</button>
