@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { type Account, type Role, ROLES, ROLE_LABEL, customerPath, plainName } from "../../lib/project-view";
-import { sendChange } from "../../project-client";
+import { sendChange, useChangeKey } from "../../project-client";
 
 type Known = Pick<Account, "id" | "name" | "aliases">;
 interface Draft { readonly id: string; readonly name: string; readonly mailDomain: string; readonly memo: string }
@@ -26,7 +26,7 @@ function AccountForm({ item, accounts, saved }: {
   const [roles, setRoles] = useState<readonly Role[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const sent = useRef({ body: "", key: "" });
+  const keyFor = useChangeKey();
   const typed = plainName(name);
   const similar = typed.length < 2 ? [] : accounts.filter(account => [account.name, ...account.aliases]
     .some(known => plainName(known).includes(typed) || typed.includes(plainName(known)))).slice(0, 5);
@@ -36,10 +36,8 @@ function AccountForm({ item, accounts, saved }: {
     if (!roles.length) { setError("역할을 하나 이상 골라 주세요."); return; }
     const mailDomain = String(new FormData(event.currentTarget).get("domain") ?? "").trim();
     const change = { name: name.trim(), kinds: roles, ...(mailDomain ? { mailDomain } : {}) };
-    const body = JSON.stringify(change);
-    if (sent.current.body !== body) sent.current = { body, key: crypto.randomUUID() };
     setBusy(true); setError("");
-    try { saved(await sendChange("accounts", change, sent.current.key, REFUSED), change.name); }
+    try { saved(await sendChange("accounts", change, keyFor(change), REFUSED), change.name); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "등록하지 못했습니다."); setBusy(false); }
   }
   return <form className="card form" aria-label={`${name.trim() || "새 거래처"} 등록`} onSubmit={submit} inert={busy}>

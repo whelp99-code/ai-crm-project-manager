@@ -24,7 +24,7 @@ export default async function TodoPage() {
       {todo.mail && <span className="small block">{shortDate(todo.mail.on, today)} 받음
         {mail && <> · <a href={mail} target="_blank" rel="noreferrer">메일 열기</a></>}</span>}
       {todo.dueOn && <span className="block"><DueDate date={todo.dueOn} today={today} /></span>}</span>
-      {loaded.canEdit && <FinishTodo projectId={project.id} todoId={todo.id} />}</li>;
+      {loaded.canEdit && <FinishTodo projectId={project.id} todo={todo} />}</li>;
   };
   const sections = [
     { title: "답장 확인", hint: "메일에 답장이 없던 문의입니다. 전화나 메신저로 답했으면 처리 완료를 눌러 주세요.", items: replies.map(row) },

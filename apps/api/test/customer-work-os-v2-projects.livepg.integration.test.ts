@@ -145,7 +145,7 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
   it("finishes a to-do once, and clearing the next action finishes it too", async () => {
     const id = await create();
     const [todo] = (await read(id)).todos;
-    const done = { action: "complete-todo", id, todoId: todo?.id };
+    const done = { action: "complete-todo", id, todoId: todo?.id, version: todo?.version };
     expect((await change(done)).status).toBe(200);
     expect((await change(done)).body.error).toBe("TODO_NOT_FOUND");
     expect((await read(id)).todos).toEqual([]);
@@ -154,10 +154,21 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
     expect((await read(other)).todos).toEqual([]);
   });
 
+  it.each([["replaced", { nextAction: "Order hardware" }], ["handed over", { holder: "partner" }], ["moved", { dueOn: "2030-02-05" }]])(
+    "does not finish a next action that was %s after the page was opened", async (_, edit) => {
+      const id = await create();
+      const [seen] = (await read(id)).todos;
+      expect((await change({ action: "update", id, expectedVersion: 1, ...fields, ...edit })).status).toBe(200);
+      expect((await change({ action: "complete-todo", id, todoId: seen?.id, version: seen?.version })).body.error).toBe("TODO_NOT_FOUND");
+      const [now] = (await read(id)).todos;
+      expect(now?.id).toBe(seen?.id);
+      expect((await change({ action: "complete-todo", id, todoId: now?.id, version: now?.version })).status).toBe(200);
+    });
+
   it("rejects an edit opened before a to-do was finished instead of bringing the to-do back", async () => {
     const id = await create();
     const [todo] = (await read(id)).todos;
-    expect((await change({ action: "complete-todo", id, todoId: todo?.id })).status).toBe(200);
+    expect((await change({ action: "complete-todo", id, todoId: todo?.id, version: todo?.version })).status).toBe(200);
     const stale = await change({ action: "update", id, expectedVersion: 1, ...fields, note: "Stale" });
     expect([stale.status, stale.body.error]).toEqual([409, "CONCURRENT_MODIFICATION"]);
     expect(await read(id)).toMatchObject({ version: 2, todos: [], note: "First note" });
@@ -264,6 +275,13 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
       expect(rows.find(row => row.versionLabel === "v1")?.quote).toMatchObject({ supplyKrw: 3_300_015, vatKrw: 330_002, grossKrw: 3_630_017,
         lines: [{ amount: 3_300_015 }, { amount: null }, { amount: 3_200_000 }] });
       expect(rows.find(row => row.versionLabel === "v2")).toMatchObject({ basedOnId: idOf(first), quote: { supplyKrw: 3_000_000, vatKrw: 300_000 } });
+    });
+
+    it("refuses a line too large for an exact total", async () => {
+      const projectId = await create();
+      const large = await save({ projectId, previousId: null, ...draft, lines: [{ ...line, quantity: 2, unitPrice: 500_000_000_001 }] });
+      expect([large.status, large.body.error]).toEqual([400, "INVALID_INPUT"]);
+      expect((await save({ projectId, previousId: null, ...draft, lines: [{ ...line, quantity: 2, unitPrice: 500_000_000_000 }] })).status).toBe(201);
     });
 
     it("starts a quote from the same customer's project only", async () => {

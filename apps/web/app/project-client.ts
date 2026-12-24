@@ -1,8 +1,10 @@
 "use client";
 
+import { useRef } from "react";
+
 const REFUSED: Readonly<Record<string, string>> = {
   CONCURRENT_MODIFICATION: "이 프로젝트가 다른 곳에서 먼저 바뀌었습니다. 적은 내용은 그대로 두었으니, 새 창에서 바뀐 내용을 확인한 뒤 새로고침해 다시 고쳐 주세요.",
-  TODO_NOT_FOUND: "이미 처리된 일입니다. 새로고침해 주세요.",
+  TODO_NOT_FOUND: "이미 처리되었거나 내용이 바뀐 일입니다. 새로고침해 주세요.",
   ACCOUNT_NOT_FOUND: "선택한 회사를 찾을 수 없습니다. 새로고침한 뒤 다시 골라 주세요.",
   ENGAGEMENT_NOT_FOUND: "프로젝트를 찾을 수 없습니다. 목록에서 다시 열어 주세요.",
   INVALID_INPUT: "입력한 내용을 확인해 주세요. 고객사와 거쳐 가는 회사는 서로 달라야 합니다.",
@@ -45,6 +47,17 @@ export async function postChange(
   const code = errorCode(body);
   return { ok: false, code, message: { ...REFUSED, ...refused }[code]
     ?? (response.status === 401 || response.status === 403 ? LOGIN_ENDED : UNKNOWN) };
+}
+
+/** One key per content. Sending the same change again is safe, also when another one was tried in between. */
+export function useChangeKey(): (change: object) => string {
+  const keys = useRef(new Map<string, string>());
+  return change => {
+    const body = JSON.stringify(change);
+    const key = keys.current.get(body) ?? crypto.randomUUID();
+    keys.current.set(body, key);
+    return key;
+  };
 }
 
 /** Returns the saved id, or throws the message for the person. */

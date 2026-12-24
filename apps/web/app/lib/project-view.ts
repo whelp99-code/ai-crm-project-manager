@@ -1,7 +1,7 @@
 export type Holder = "us" | "customer" | "partner" | "manufacturer";
 export interface Party { readonly id: string; readonly name: string; readonly role: string }
 export interface Todo {
-  readonly id: string; readonly text: string; readonly holder: Holder; readonly dueOn: string | null;
+  readonly id: string; readonly version: number; readonly text: string; readonly holder: Holder; readonly dueOn: string | null;
   readonly mail: { readonly title: string; readonly on: string; readonly href: string | null } | null;
 }
 export interface LogEntry {

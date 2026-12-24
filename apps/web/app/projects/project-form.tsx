@@ -2,16 +2,23 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { type Account, type Project, HOLDER_LABEL, STAGE_OPTIONS, nextOf, projectPath, stageOf } from "../lib/project-view";
 import { LineInput } from "../line-input";
-import { sendChange } from "../project-client";
+import { sendChange, useChangeKey } from "../project-client";
 
-export function ProjectForm({ project, accounts }: { readonly project?: Project; readonly accounts?: readonly Account[] }) {
+const plain = (name: string) => name.replace(/\s+/g, "").toLowerCase();
+
+/** `project` is edited. `accounts` and `projects` are for a new one: what to choose from, and what already has the typed name. */
+export function ProjectForm({ project, accounts, projects = [] }: {
+  readonly project?: Project; readonly accounts?: readonly Account[]; readonly projects?: readonly Project[];
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const sent = useRef({ body: "", key: "" });
+  const [name, setName] = useState("");
+  const same = projects.filter(other => plain(other.name) === plain(name)).slice(0, 5);
+  const keyFor = useChangeKey();
   const next = project && nextOf(project);
   const stage = project ? STAGE_OPTIONS.find(([, label]) => label === stageOf(project))?.[0] : "INQUIRY";
   const cancel = project ? projectPath(project) : "/projects";
@@ -26,11 +33,9 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
       name: value("name"), stage: value("stage"), nextAction: value("next"), holder: value("holder"),
       dueOn: value("next") ? value("due") : null, note: value("note"),
     };
-    const body = JSON.stringify(change);
-    if (sent.current.body !== body) sent.current = { body, key: crypto.randomUUID() };
     setBusy(true); setError("");
     try {
-      const id = await sendChange("projects", change, sent.current.key);
+      const id = await sendChange("projects", change, keyFor(change));
       router.push(`/projects/${encodeURIComponent(id)}`);
       router.refresh();
     } catch (failure) {
@@ -38,9 +43,12 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
       setBusy(false);
     }
   }
-  return <form className="card form" onSubmit={submit} inert={busy}>
+  return <form className="card form" onSubmit={submit} inert={busy}
+    onInput={event => { if (event.target instanceof HTMLTextAreaElement && event.target.id === "name") setName(event.target.value); }}>
     <div className="field"><label htmlFor="name">프로젝트 이름</label>
-      <LineInput id="name" required maxLength={200} defaultValue={project?.name} placeholder="고객사, 제품, 업무 순서로" /></div>
+      <LineInput id="name" required maxLength={200} defaultValue={project?.name} placeholder="고객사, 제품, 업무 순서로" />
+      {same.length > 0 && <p className="small warn" role="status">같은 이름의 프로젝트가 이미 있습니다: {same.map((other, index) =>
+        <span key={other.id}>{index > 0 && ", "}<Link href={projectPath(other)}>{other.name}</Link></span>)}</p>}</div>
     {accounts && <div className="pair">
       <div className="field"><label htmlFor="customer">고객사</label><select id="customer" name="customer" required defaultValue="">
         <option value="" disabled>고르기</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select>
