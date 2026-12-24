@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
-import { type Quote, type QuoteLine, type Supplier, amountOf, changesFrom, krw, leftOut, quotePath, quoteTotals, signedKrw, wonDigits } from "../lib/quote-view";
+import { type Quote, type QuoteLine, type Supplier, amountOf, changesFrom, krw, newlyCounted, quotePath, quoteTotals, signedKrw, wonDigits } from "../lib/quote-view";
 import { LineInput } from "../line-input";
 import { sendChange } from "../project-client";
 
@@ -29,8 +29,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
   const lines = rows.map(lineOf);
   const totals = quoteTotals(lines);
   const changes = base ? changesFrom(base.quote.lines, lines) : [];
-  /** Lines the past quote left out of its total and this one counts. Emptying the price takes a line off the list. */
-  const counted = base ? rows.filter(row => { const past = base.quote.lines[Number(row.key)]; return past && leftOut(past); }).map(lineOf).filter(amountOf) : [];
+  const counted = base ? newlyCounted(base.quote.lines, lines) : [];
   const set = (key: string, next: Partial<Row>) => setRows(rows.map(row => row.key === key ? { ...row, ...next } : row));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -71,6 +71,12 @@ export function freeTitle(name: string, own: readonly Pick<Quote, "title" | "ver
 export const wonDigits = (value: string) => value.replace(/[^\d.-]/g, "").replace(/(?!^)-/g, "");
 
 const lineName = (line: QuoteLine) => line.model || line.category || line.description.slice(0, 30);
+/** Lines the past quote left out of its total and this one counts. Found by name, because a saved draft keeps no link to the lines it came from. */
+export const newlyCounted = (before: readonly QuoteLine[], after: readonly QuoteLine[]) => before.filter(leftOut).flatMap(old => {
+  const same = after.filter(line => !line.option && lineName(line) === lineName(old));
+  const line = same.find(other => other.description === old.description) ?? (same.length === 1 ? same[0] : undefined);
+  return line && amountOf(line) ? [line] : [];
+});
 /** What a person would want pointed out before sending: added, removed, repriced and requantified lines. */
 export function changesFrom(before: readonly QuoteLine[], after: readonly QuoteLine[]): string[] {
   const left = [...before];
