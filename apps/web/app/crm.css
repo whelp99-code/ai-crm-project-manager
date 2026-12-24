@@ -145,3 +145,11 @@ th { color: var(--ink-2); font-size: .875rem; }
   .log > li:not(.wide) .small .block { display: inline; }
   .pair { grid-template-columns: 1fr; }
 }
+.side summary { cursor: pointer; padding: 10px 12px; color: var(--ink-2); }
+.side details .more { margin: 0; padding-top: 4px; flex-wrap: wrap; }
+@media print {
+  :root { color-scheme: light; }
+  .shell:has(> .side) { display: block; }
+  .side { display: none; }
+  .shell main { padding: 0; max-width: none; }
+}

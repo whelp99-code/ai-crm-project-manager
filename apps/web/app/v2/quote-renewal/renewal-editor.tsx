@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import type { QuoteLine } from "./quote-import";
 import styles from "./draft.module.css";
 
 export interface ContractItem { id: string; description: string; quantity: number; unitPriceKrw: string | null }
@@ -57,8 +58,9 @@ function fieldsToTerms(fields: FormData, rows: number): ContractTerms {
   };
 }
 
-export function RenewalEditor({ contracts, drafts, runtimeVersion, csrf, onSaved, onCompare, compareBusy, role }: {
+export function RenewalEditor({ quotes = [], contracts, drafts, runtimeVersion, csrf, onSaved, onCompare, compareBusy, role }: {
   role: "owner" | "viewer";
+  quotes?: readonly { identity: string; quote: { versionLabel: string; scope: string; totalPriceKrw: string; bomLines: readonly QuoteLine[] } }[];
   contracts: ContractSource[]; drafts: SavedRenewal[]; runtimeVersion: number;
   csrf: string | null; onSaved: () => Promise<void>;
   onCompare: (renewalId: string, revisionId: string) => void;
@@ -66,8 +68,13 @@ export function RenewalEditor({ contracts, drafts, runtimeVersion, csrf, onSaved
 }) {
   const [selected, setSelected] = useState("__manual");
   const [manualSource, setManualSource] = useState<ContractSource | null>(null);
+  const [quoteId, setQuoteId] = useState("");
+  const quote = quotes.find(item => item.identity === quoteId)?.quote;
   const [sourceRows, setSourceRows] = useState(1);
-  const [rows, setRows] = useState(1);
+  const [rows, setRows] = useState([true]);
+  function loadRows(count: number) {
+    setRows(Array<boolean>(count).fill(true));
+  }
   const [sourceItemsUnknown, setSourceItemsUnknown] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -78,9 +85,10 @@ export function RenewalEditor({ contracts, drafts, runtimeVersion, csrf, onSaved
     const fields = new FormData(event.currentTarget);
     const terms = fieldsToTerms(fields, sourceRows);
     if (!isContractTerms(terms)) { setError("원본 금액과 날짜를 확인해 주세요. 비어 있는 값은 미확인으로 저장합니다."); return; }
+    setQuoteId("");
     setManualSource({ kind: "OWNER_INPUT", id: String(fields.get("sourceId") ?? "").trim(),
       version: null, reference: String(fields.get("reference") ?? "").trim(), terms });
-    setRows(terms.items?.length || 1); setError("");
+    loadRows(terms.items?.length || 1); setError("");
   }
   async function createRenewal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,7 +103,7 @@ export function RenewalEditor({ contracts, drafts, runtimeVersion, csrf, onSaved
           revisionLabel: String(fields.get("revisionLabel") ?? "").trim(),
           source: source.kind === "NORMALIZED" ? { kind: source.kind, id: source.id, version: source.version }
             : { kind: source.kind, id: source.id, reference: source.reference, terms: source.terms },
-          terms: fieldsToTerms(fields, rows),
+          terms: fieldsToTerms(fields, rows.length),
         }),
       });
       if (!response.ok) throw new Error(`재계약 초안을 저장하지 못했습니다 (${response.status}). 원본과 입력을 확인하거나 목록을 새로고침하세요.`);
@@ -107,9 +115,9 @@ export function RenewalEditor({ contracts, drafts, runtimeVersion, csrf, onSaved
   return <section className={styles.panel} aria-labelledby="renewal-title">
     <h2 id="renewal-title">2. 기존 계약으로 재계약 초안 만들기</h2>
     <label>기존 계약<select value={selected} disabled={busy} onChange={event => {
-      setSelected(event.target.value); setManualSource(null); setError("");
+      setQuoteId(""); setSelected(event.target.value); setManualSource(null); setError("");
       const next = contracts.find(item => key(item) === event.target.value);
-      setRows(next?.terms.items?.length || 1);
+      loadRows(next?.terms.items?.length || 1);
     }}>
       <option value="__manual">기존 계약 자료 직접 입력 (원본 검증 전)</option>
       {contracts.map(item => <option key={key(item)} value={key(item)}>{item.id} · {item.kind === "OWNER_INPUT" ? "직접 입력 · 미검증" : `등록 버전 ${item.version}`}</option>)}
@@ -144,16 +152,24 @@ export function RenewalEditor({ contracts, drafts, runtimeVersion, csrf, onSaved
         <p>{source.kind === "OWNER_INPUT" ? "직접 입력 자료 · 원본 검증 전" : `등록된 원본 버전 ${source.version}`}</p>
         <p>{source.terms.startDate ?? "시작일 미확인"} → {source.terms.endDate ?? "종료일 미확인"} · {krw(source.terms.valueKrw)}</p>
       </div>
-      {role === "owner" && <form key={key(source)} onSubmit={createRenewal} className={styles.panel}>
+      {role === "owner" && <label>재계약 품목과 공급가 불러오기<select value={quoteId} disabled={busy} onChange={event => {
+        setQuoteId(event.target.value);
+        const next = quotes.find(item => item.identity === event.target.value);
+        loadRows(next?.quote.bomLines.length ?? (source.terms.items?.length || 1));
+      }}>
+        <option value="">기존 계약 기준</option>
+        {quotes.map(item => <option key={item.identity} value={item.identity}>{item.quote.versionLabel} · {item.quote.scope}</option>)}
+      </select></label>}
+      {role === "owner" && <form key={key(source) + quoteId} onSubmit={createRenewal} className={styles.panel}>
         <h3>재계약 변경값</h3>
         <label>재계약 초안 이름<input name="revisionLabel" required /></label>
         <div className={styles.grid}>
           <label>재계약 시작일<input name="startDate" type="date" defaultValue={source.terms.startDate ?? ""} required /></label>
           <label>재계약 종료일<input name="endDate" type="date" defaultValue={source.terms.endDate ?? ""} required /></label>
-          <label>재계약 금액 (원)<input name="valueKrw" inputMode="numeric" pattern="[0-9]+" defaultValue={source.terms.valueKrw ?? ""} required /></label>
+          <label>재계약 금액 (원)<input name="valueKrw" inputMode="numeric" pattern="[0-9]+" defaultValue={quote?.totalPriceKrw ?? source.terms.valueKrw ?? ""} required /></label>
         </div>
-        {Array.from({ length: rows }, (_, index) => {
-          const item = source.terms.items?.[index];
+        {rows.map((fromSource, index) => {
+          const item = !fromSource ? undefined : quote ? quote.bomLines[index] : source.terms.items?.[index];
           return <fieldset key={index}><legend>재계약 품목 {index + 1}</legend><div className={styles.grid}>
             <label>품목 식별자<input name={`itemId-${index}`} defaultValue={item?.id ?? ""} required /></label>
             <label>품목 설명<input name={`itemDescription-${index}`} defaultValue={item?.description ?? ""} required /></label>
@@ -161,8 +177,8 @@ export function RenewalEditor({ contracts, drafts, runtimeVersion, csrf, onSaved
             <label>단가 (원)<input name={`itemPrice-${index}`} inputMode="numeric" pattern="[0-9]+" defaultValue={item?.unitPriceKrw ?? ""} /></label>
           </div></fieldset>;
         })}
-        <button type="button" disabled={busy || rows >= 100} onClick={() => setRows(value => value + 1)}>재계약 품목 추가</button>
-        <button type="button" disabled={busy || rows === 1} onClick={() => setRows(value => value - 1)}>마지막 재계약 품목 삭제</button>
+        <button type="button" disabled={busy || rows.length >= 100} onClick={() => setRows(value => [...value, false])}>재계약 품목 추가</button>
+        <button type="button" disabled={busy || rows.length === 1} onClick={() => setRows(value => value.slice(0, -1))}>마지막 재계약 품목 삭제</button>
         <label>재계약 조건 (한 줄에 하나)<textarea name="conditions" defaultValue={source.terms.conditions?.join("\n") ?? ""} /></label>
         <p className={styles.muted}>총 계약금액은 입력값입니다. 품목 단가 합계나 부가세를 임의로 추정하지 않습니다. 승인·발송은 하지 않습니다.</p>
         <button className={styles.primary} disabled={busy || !csrf}>{busy ? "저장 중…" : "재계약 초안 만들기"}</button>
