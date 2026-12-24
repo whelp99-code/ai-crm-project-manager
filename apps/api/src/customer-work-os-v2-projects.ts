@@ -57,7 +57,7 @@ export async function listProjects(db: V2PgQueryable, workspaceId: string) {
          WHERE c.workspace_id=e.workspace_id AND c.engagement_id=e.id AND c.${OPEN_TODO} AND ${live("c")}), '[]') AS todos,
        COALESCE((SELECT json_agg(json_build_object('type', v.activity_type, 'on', ${kstDate("v.occurred_at")},
                    'text', v.summary, 'href', v.source_uri, 'progress', v.evidence_ref IS NOT DISTINCT FROM '${PROGRESS}')
-                   ORDER BY ${kstDate("v.occurred_at")} DESC, v.evidence_ref IS NOT DISTINCT FROM '${PROGRESS}' DESC, v.id)
+                   ORDER BY v.occurred_at DESC, v.evidence_ref IS NOT DISTINCT FROM '${PROGRESS}' DESC, v.id)
           FROM cwos_activities v WHERE v.workspace_id=e.workspace_id AND v.engagement_id=e.id AND ${live("v")}
            AND v.evidence_ref IS DISTINCT FROM '${NOTE}' AND v.evidence_ref IS DISTINCT FROM '${PREVIOUS_NAME}'), '[]') AS log,
        (SELECT v.summary FROM cwos_activities v WHERE v.workspace_id=e.workspace_id AND v.engagement_id=e.id
@@ -68,9 +68,12 @@ export async function listProjects(db: V2PgQueryable, workspaceId: string) {
        money.net AS "netKrw", COALESCE(money.receivable, '0') AS "receivableKrw", COALESCE(money.unbilled, '0') AS "unbilledKrw"
      FROM cwos_engagements e LEFT JOIN LATERAL (
        SELECT sum(f.net_amount_krw)::text AS net,
-              sum(f.gross_amount_krw) FILTER (WHERE f.lifecycle IN ('BILLED','PARTIAL','OVERDUE'))::text AS receivable,
+              sum(f.gross_amount_krw - paid.krw) FILTER (WHERE f.lifecycle IN ('BILLED','PARTIAL','OVERDUE'))::text AS receivable,
               sum(f.net_amount_krw) FILTER (WHERE f.lifecycle='CONFIRMED')::text AS unbilled
-         FROM cwos_financial_items f WHERE f.workspace_id=e.workspace_id AND f.engagement_id=e.id
+         FROM cwos_financial_items f CROSS JOIN LATERAL (
+           SELECT COALESCE(sum(CASE WHEN s.reversal_of_settlement_id IS NULL THEN s.amount_krw ELSE -s.amount_krw END), 0) AS krw
+             FROM cwos_settlements s WHERE s.workspace_id=f.workspace_id AND s.financial_item_id=f.id) paid
+        WHERE f.workspace_id=e.workspace_id AND f.engagement_id=e.id
           AND f.direction='IN' AND f.lifecycle<>'CANCELLED' AND ${live("f")}) money ON true
     WHERE e.workspace_id=$1::uuid AND ${live("e")} ORDER BY e.name, e.id`, [workspaceId])).rows;
   const accounts = (await db.query(
@@ -94,13 +97,14 @@ async function saveNextAction(
   db: V2PgQueryable, actor: V2Actor, projectId: string, input: ProjectSave, evidence: string,
 ): Promise<void> {
   const { workspaceId, principalId } = actor;
+  if (input.nextAction === null) {
+    await db.query(`UPDATE cwos_commitments c SET status='DONE', completion_evidence_ref=$3, version=version+1, updated_at=now()
+      WHERE workspace_id=$1::uuid AND engagement_id=$2 AND ${OPEN_TODO} AND ${live("c")}`, [workspaceId, projectId, evidence]);
+    return;
+  }
   const [current] = (await db.query<{ id: string }>(`SELECT id FROM cwos_commitments c WHERE workspace_id=$1::uuid
       AND engagement_id=$2 AND ${OPEN_TODO} AND ${live("c")} ORDER BY ${TODO_ORDER} LIMIT 1`,
   [workspaceId, projectId])).rows;
-  if (input.nextAction === null) {
-    if (current) await finishTodo(db, workspaceId, projectId, current.id, evidence);
-    return;
-  }
   const ours = input.holder === "us";
   const values = [current?.id ?? `commitment-${randomUUID()}`, workspaceId, input.nextAction, ours ? principalId : `party:${input.holder}`,
     input.dueOn && `${input.dueOn}T00:00:00+09:00`, ours ? "OPEN" : "WAITING"];
@@ -118,6 +122,10 @@ async function saveNextAction(
 async function finishTodo(
   db: V2PgQueryable, workspaceId: string, projectId: string, todoId: string, evidence: string,
 ): Promise<void> {
+  // A new project version makes an edit form opened earlier fail, so it cannot write the finished to-do back.
+  const project = await db.query(`UPDATE cwos_engagements e SET version=version+1, updated_at=now()
+    WHERE workspace_id=$1::uuid AND id=$2 AND ${live("e")}`, [workspaceId, projectId]);
+  if (project.rowCount !== 1) throw new CustomerWorkOsV2Error("ENGAGEMENT_NOT_FOUND", "project is not available in this workspace");
   const done = await db.query(`UPDATE cwos_commitments c SET status='DONE', completion_evidence_ref=$4, version=version+1, updated_at=now()
     WHERE workspace_id=$1::uuid AND engagement_id=$2 AND id=$3 AND ${OPEN_TODO} AND ${live("c")}`,
   [workspaceId, projectId, todoId, evidence]);
@@ -153,20 +161,22 @@ async function updateProject(
   if (before.version !== input.expectedVersion) {
     throw new CustomerWorkOsV2Error("CONCURRENT_MODIFICATION", "project changed after it was opened");
   }
+  const [from, to] = [STAGE_LABEL[before.stage], STAGE_LABEL[input.stage]];
+  // The screens show fewer stages than are stored. The same label means the owner left the stage alone.
+  const stage = from === to ? before.stage : input.stage;
   // A person has now read the record, so the "needs checking" mark goes away.
   await db.query(`UPDATE cwos_engagements SET name=$3, stage=$4, health='normal', version=version+1, updated_at=now(),
-      terminal_reason=CASE WHEN $4='LOST' THEN COALESCE(terminal_reason,'OWNER_MARKED') END
-    WHERE workspace_id=$1::uuid AND id=$2`, [workspaceId, input.id, input.name, input.stage]);
+      terminal_reason=CASE WHEN $4 IN ('LOST','CANCELLED') THEN COALESCE(terminal_reason,'OWNER_MARKED') END
+    WHERE workspace_id=$1::uuid AND id=$2`, [workspaceId, input.id, input.name, stage]);
   if (before.name !== input.name) await addActivity(db, workspaceId, input.id, "note", PREVIOUS_NAME, before.name);
-  const [from, to] = [STAGE_LABEL[before.stage], STAGE_LABEL[input.stage]];
   if (from !== to) await addActivity(db, workspaceId, input.id, "decision", PROGRESS, `단계 변경: ${from} → ${to}`);
 }
 
 async function saveNote(db: V2PgQueryable, workspaceId: string, projectId: string, note: string | null): Promise<void> {
-  const [before] = (await db.query<{ summary: string }>(`SELECT summary FROM cwos_activities WHERE workspace_id=$1::uuid
-    AND engagement_id=$2 AND evidence_ref='${NOTE}'`, [workspaceId, projectId])).rows;
+  const [before] = (await db.query<{ summary: string }>(`SELECT summary FROM cwos_activities v WHERE workspace_id=$1::uuid
+    AND engagement_id=$2 AND evidence_ref='${NOTE}' AND ${live("v")}`, [workspaceId, projectId])).rows;
   if ((before?.summary ?? null) === note) return;
-  await db.query(`DELETE FROM cwos_activities WHERE workspace_id=$1::uuid AND engagement_id=$2 AND evidence_ref='${NOTE}'`,
+  await db.query(`DELETE FROM cwos_activities v WHERE workspace_id=$1::uuid AND engagement_id=$2 AND evidence_ref='${NOTE}' AND ${live("v")}`,
     [workspaceId, projectId]);
   if (note !== null) await addActivity(db, workspaceId, projectId, "note", NOTE, note);
 }

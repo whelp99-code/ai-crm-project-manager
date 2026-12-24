@@ -1,6 +1,5 @@
 .card {
-  --ink: var(--ink); --muted: var(--ink-2); --border: var(--muted);
-  --surface: var(--surface); --primary: var(--primary); --focus: var(--primary); --error: var(--bad);
+  --muted: var(--ink-2); --border: var(--ink-2); --focus: var(--primary); --error: var(--bad);
   width: min(100%, 480px); margin: 0 auto;
 }
 .steps { font-size: 15px; color: var(--muted); margin-bottom: 24px; }

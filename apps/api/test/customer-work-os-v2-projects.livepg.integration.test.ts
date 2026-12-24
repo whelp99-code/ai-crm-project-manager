@@ -154,6 +154,53 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
     expect((await read(other)).todos).toEqual([]);
   });
 
+  it("rejects an edit opened before a to-do was finished instead of bringing the to-do back", async () => {
+    const id = await create();
+    const [todo] = (await read(id)).todos;
+    expect((await change({ action: "complete-todo", id, todoId: todo?.id })).status).toBe(200);
+    const stale = await change({ action: "update", id, expectedVersion: 1, ...fields, note: "Stale" });
+    expect([stale.status, stale.body.error]).toEqual([409, "CONCURRENT_MODIFICATION"]);
+    expect(await read(id)).toMatchObject({ version: 2, todos: [], note: "First note" });
+  });
+
+  it("finishes every open to-do when the next action is cleared", async () => {
+    const id = await create();
+    await admin.query(`INSERT INTO cwos_commitments(id,workspace_id,engagement_id,owner_principal_id,description,status,priority,financial_impact,approval_required,version)
+      VALUES ($1,$2,$3,'other','Second to-do','WAITING',10,false,false,1)`, [randomUUID(), workspaceId, id]);
+    expect((await read(id)).todos).toHaveLength(2);
+    expect((await change({ action: "update", id, expectedVersion: 1, ...fields, nextAction: null, dueOn: null })).status).toBe(200);
+    expect((await read(id)).todos).toEqual([]);
+  });
+
+  it.each([["ACCEPTANCE", "DELIVERY"], ["DISCOVERY", "INQUIRY"], ["CANCELLED", "LOST"]])(
+    "keeps the stored %s stage when another field is edited", async (stored, shown) => {
+      const id = await create();
+      await admin.query("UPDATE cwos_engagements SET stage=$3, terminal_reason='Recorded reason' WHERE workspace_id=$1 AND id=$2", [workspaceId, id, stored]);
+      expect((await change({ action: "update", id, expectedVersion: 1, ...fields, stage: shown, note: "Only the note" })).status).toBe(200);
+      expect(await read(id)).toMatchObject({ stage: stored, note: "Only the note", log: [] });
+    });
+
+  it("shows what is still owed after part payments, and the latest record of a day first", async () => {
+    const id = await create();
+    const item = randomUUID();
+    await admin.query(`INSERT INTO cwos_financial_items(id,workspace_id,engagement_id,account_id,direction,category,lifecycle,net_amount_krw,vat_amount_krw,gross_amount_krw,expected_date,revision)
+      VALUES ($1,$2,$3,$4,'IN','contract_revenue','PARTIAL',1000000,100000,1100000,'2030-02-01',1)`, [item, workspaceId, id, customerId]);
+    const settle = (settlement: string, amount: number, reversal: string | null) => admin.query(
+      `INSERT INTO cwos_settlements(id,workspace_id,financial_item_id,direction,amount_krw,settled_at,account_or_card,evidence_ref,reversal_of_settlement_id)
+       VALUES ($1,$2,$3,'IN',$4,'2030-01-01','test','test',$5)`, [settlement, workspaceId, item, amount, reversal]);
+    const reversed = randomUUID();
+    await settle(randomUUID(), 600000, null);
+    await settle(reversed, 200000, null);
+    await settle(randomUUID(), 200000, reversed);
+    for (const [at, marker, summary] of [["2030-01-01T09:00:00+09:00", "project-progress", "Morning"], ["2030-01-01T17:00:00+09:00", null, "Evening"]]) {
+      await admin.query(`INSERT INTO cwos_activities(id,workspace_id,engagement_id,activity_type,occurred_at,summary,evidence_ref,human_reviewed)
+        VALUES ($1,$2,$3,'email_in',$4,$5,$6,true)`, [randomUUID(), workspaceId, id, at, summary, marker]);
+    }
+    const project = await read(id);
+    expect([project.netKrw, project.receivableKrw]).toEqual(["1000000", "500000"]);
+    expect(project.log.map(entry => entry.text)).toEqual(["Evening", "Morning"]);
+  });
+
   it("refuses viewers, unknown accounts and unknown projects", async () => {
     const count = await audits();
     expect((await change({ action: "create", customerId, viaId: null, ...fields }, randomUUID(), viewer)).body.error).toBe("VIEWER_WRITE_FORBIDDEN");
