@@ -38,12 +38,17 @@ export async function listQuotes(db: V2PgQueryable, workspaceId: string) {
   return rows;
 }
 
+/** The customer the project screens show: the primary one first, then by name. */
+const customerOf = (projectId: "$2" | "$3") => `(SELECT p.account_id FROM cwos_engagement_parties p
+  JOIN cwos_accounts a ON a.workspace_id=p.workspace_id AND a.id=p.account_id
+  WHERE p.workspace_id=$1::uuid AND p.engagement_id=${projectId} AND p.role='customer' AND ${live("p")} ORDER BY p.is_primary DESC, a.name LIMIT 1)`;
+
 /** Call inside one workspace-scoped transaction. Saves a draft: nothing is sent, invoiced or posted. */
 export function saveQuote(db: V2PgQueryable, actor: V2Actor, key: string, input: QuoteSave): Promise<{ id: string }> {
   const { workspaceId } = actor;
   const operationId = `quote-${randomUUID()}`;
-  const find = async (id: string) => (await db.query<{ projectId: string; title: string; status: string; label: string; next: string | null }>(
-    `SELECT a.engagement_id AS "projectId", a.title, a.status, a.version_label AS label,
+  const find = async (id: string) => (await db.query<{ projectId: string; title: string; status: string; label: string; basedOnId: string | null; next: string | null }>(
+    `SELECT a.engagement_id AS "projectId", a.title, a.status, a.version_label AS label, a.metadata->>'basedOnId' AS "basedOnId",
        (SELECT n.id FROM cwos_artifacts n WHERE n.workspace_id=a.workspace_id AND n.supersedes_artifact_id=a.id AND ${live("n")} LIMIT 1) AS next
      FROM cwos_artifacts a WHERE a.workspace_id=$1::uuid AND a.id=$2 AND a.artifact_type='customer_quote' AND a.metadata ? 'quote'
        AND ${live("a")} FOR UPDATE`, [workspaceId, id])).rows[0];
@@ -53,16 +58,8 @@ export function saveQuote(db: V2PgQueryable, actor: V2Actor, key: string, input:
       const { projectId, previousId, basedOnId, title, ...quote } = input;
       const project = await db.query(`SELECT 1 FROM cwos_engagements e WHERE workspace_id=$1::uuid AND id=$2 AND ${live("e")}`, [workspaceId, projectId]);
       if (project.rowCount !== 1) throw new CustomerWorkOsV2Error("ENGAGEMENT_NOT_FOUND", "project is not available in this workspace");
-      if (basedOnId) {
-        const base = await find(basedOnId);
-        const related = base && (base.projectId === projectId || (await db.query(
-          `SELECT 1 FROM cwos_engagement_parties own JOIN cwos_engagement_parties other
-              ON other.workspace_id=own.workspace_id AND other.account_id=own.account_id AND other.role='customer' AND ${live("other")}
-            WHERE own.workspace_id=$1::uuid AND own.engagement_id=$2 AND own.role='customer' AND ${live("own")} AND other.engagement_id=$3 LIMIT 1`,
-          [workspaceId, projectId, base.projectId])).rowCount === 1);
-        if (!related) throw new CustomerWorkOsV2Error("QUOTE_NOT_FOUND", "source quote is not available for this customer");
-      }
       let label = "v1";
+      let checked: string | null = null;
       if (previousId) {
         const previous = await find(previousId);
         if (!previous || previous.projectId !== projectId) throw new CustomerWorkOsV2Error("QUOTE_NOT_FOUND", "quote is not available in this project");
@@ -72,6 +69,13 @@ export function saveQuote(db: V2PgQueryable, actor: V2Actor, key: string, input:
         label = `v${Number(previous.label.slice(1)) + 1}`;
         await db.query(`UPDATE cwos_artifacts SET status='SUPERSEDED', version=version+1, updated_at=now() WHERE workspace_id=$1::uuid AND id=$2`,
           [workspaceId, previousId]);
+        checked = previous.basedOnId;
+      }
+      if (basedOnId && basedOnId !== checked) {
+        const base = await find(basedOnId);
+        const related = base && (base.projectId === projectId || (await db.query(`SELECT 1 WHERE ${customerOf("$2")} = ${customerOf("$3")}`,
+          [workspaceId, projectId, base.projectId])).rowCount === 1);
+        if (!related) throw new CustomerWorkOsV2Error("QUOTE_NOT_FOUND", "source quote is not available for this customer");
       }
       const lines = quote.lines.map(line => ({ ...line, amount: line.unitPrice === null ? null : line.quantity * line.unitPrice }));
       const saved = await db.query(`INSERT INTO cwos_artifacts(id,workspace_id,engagement_id,artifact_type,title,version_label,status,storage_uri,
