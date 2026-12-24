@@ -31,7 +31,7 @@ export default async function NewQuotePage({ searchParams }: Readonly<{ searchPa
         <span className="cell small">{[...new Set(quote.quote.lines.map(line => line.model || line.category))].filter(Boolean).slice(0, 4).join(", ")}</span>
         <span className="cell money num">{krw(quote.quote.supplyKrw)}</span>
         <span className="actions"><Link className="btn" href={quotePath(quote)}>보기</Link>
-          <Link className="btn" href={newQuotePath(project.id, quote.id)}>불러오기</Link></span></li>)}
+          <Link className="btn primary" href={newQuotePath(project.id, quote.id)}>불러오기</Link></span></li>)}
         <li className="row pick"><span><strong>빈 견적</strong><span className="small">{choices.length ? "품목을 직접 적습니다" : "이 고객사의 지난 견적이 없어 직접 적습니다"}</span></span>
           <span /><span /><span className="actions"><Link className="btn" href={newQuotePath(project.id, "blank")}>직접 쓰기</Link></span></li></ul></>;
   }
