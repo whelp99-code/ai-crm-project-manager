@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { type Quote, type QuoteLine, type Supplier, amountOf, changesFrom, krw, leftOut, quotePath, quoteTotals, signedKrw, wholeNumber } from "../lib/quote-view";
+import { type Quote, type QuoteLine, type Supplier, MAX_WON, amountOf, changesFrom, krw, leftOut, quotePath, quoteTotals, signedKrw, wholeNumber } from "../lib/quote-view";
 import { LineInput } from "../line-input";
-import { sendChange } from "../project-client";
+import { sendChange, useChangeKey } from "../project-client";
 
 interface Row extends Omit<QuoteLine, "quantity" | "unitPrice"> { readonly key: string; readonly quantity: string; readonly unitPrice: string }
 const rowOf = (line: QuoteLine, key: string): Row => ({ ...line, key, quantity: String(line.quantity), unitPrice: line.unitPrice === null ? "" : String(line.unitPrice) });
@@ -13,7 +13,13 @@ const lineOf = ({ key: _key, quantity, unitPrice, ...line }: Row): QuoteLine => 
   description: line.description.trim(), listPrice: line.listPrice, note: line.note, quantity: wholeNumber(quantity) ?? 0, unitPrice: unitPrice.trim() === "" ? null : wholeNumber(unitPrice) ?? 0 });
 const blank = (key: string, option = false): Row => rowOf({ group: option ? "Options" : "", option, category: "", model: "", description: "", quantity: 1, listPrice: null, unitPrice: null, note: "" }, key);
 
-const readable = (row: Row) => (wholeNumber(row.quantity) ?? -1) >= 0 && (row.unitPrice.trim() === "" || wholeNumber(row.unitPrice) !== null);
+const countOk = (row: Row) => { const count = wholeNumber(row.quantity); return count !== null && count >= 0 && count <= 1_000_000; };
+const priceOk = (row: Row) => {
+  if (row.unitPrice.trim() === "") return true;
+  const price = wholeNumber(row.unitPrice);
+  return price !== null && (!countOk(row) || Math.abs(price * wholeNumber(row.quantity)!) <= MAX_WON);
+};
+const readable = (row: Row) => countOk(row) && priceOk(row);
 
 /** Holds exactly what was typed. Rewriting it, even with commas, moves the caret and makes the next key land in another place. */
 function NumberInput({ id, value, onChange, hint, refused, required = false, placeholder }: {
@@ -37,7 +43,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
   const nextKey = useRef(rows.length);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const sent = useRef({ body: "", key: "" });
+  const keyFor = useChangeKey();
   const lines = rows.map(lineOf);
   const totals = quoteTotals(lines);
   const ready = rows.every(readable);
@@ -53,11 +59,9 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     const change = { projectId, previousId: previous?.id ?? null, basedOnId: previous ? previous.basedOnId : base?.id ?? null,
       title: previous?.title ?? value("title"), date: value("date"), recipient: value("recipient"), validity: value("validity"), terms: value("terms"),
       remarks: value("remarks"), supplier: { registration: value("registration"), name: value("supplierName"), address: value("supplierAddress"), contact: value("contact") }, lines };
-    const body = JSON.stringify(change);
-    if (sent.current.body !== body) sent.current = { body, key: crypto.randomUUID() };
     setBusy(true); setError("");
     try {
-      const id = await sendChange("quotes", change, sent.current.key, {
+      const id = await sendChange("quotes", change, keyFor(change), {
         INVALID_INPUT: "빈 칸을 확인해 주세요. 품목마다 모델번호나 내역이 있어야 합니다.",
         CONCURRENT_MODIFICATION: "이 견적이 다른 곳에서 먼저 바뀌었습니다. 적은 내용은 그대로 두었으니, 새 창에서 새 버전을 확인해 주세요." });
       router.push(quotePath({ id }));
@@ -69,8 +73,8 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     const price = wholeNumber(row.unitPrice);
     return <li key={row.key} className="line">
       <div className="field"><label htmlFor={`model-${row.key}`}>모델번호</label><input id={`model-${row.key}`} value={row.model} maxLength={200} onChange={event => set(row.key, { model: event.target.value })} /></div>
-      <div className="field"><label htmlFor={`count-${row.key}`}>수량</label><NumberInput id={`count-${row.key}`} required hint="수량을 0 이상의 숫자로, 소수점 없이 적어 주세요." refused={row.quantity !== "" && (wholeNumber(row.quantity) ?? -1) < 0} value={row.quantity} onChange={quantity => set(row.key, { quantity })} /></div>
-      <div className="field"><label htmlFor={`price-${row.key}`}>단가{Math.abs(price ?? 0) >= 1000 && <span className="num" aria-hidden="true"> {price!.toLocaleString("ko-KR")}</span>}</label><NumberInput id={`price-${row.key}`} placeholder="포함" hint="금액을 소수점 없이 숫자로 적거나 비워 두세요. 비우면 포함으로 표시합니다." refused={row.unitPrice.trim() !== "" && price === null} value={row.unitPrice} onChange={unitPrice => set(row.key, { unitPrice })} /></div>
+      <div className="field"><label htmlFor={`count-${row.key}`}>수량</label><NumberInput id={`count-${row.key}`} required hint="수량을 0에서 1,000,000까지 소수점 없이 적어 주세요." refused={row.quantity !== "" && !countOk(row)} value={row.quantity} onChange={quantity => set(row.key, { quantity })} /></div>
+      <div className="field"><label htmlFor={`price-${row.key}`}>단가{Math.abs(price ?? 0) >= 1000 && <span className="num" aria-hidden="true"> {price!.toLocaleString("ko-KR")}</span>}</label><NumberInput id={`price-${row.key}`} placeholder="포함" hint="금액을 소수점 없이 숫자로 적거나 비워 두세요. 비우면 포함으로 표시합니다. 한 품목의 금액은 1조 원까지입니다." refused={!priceOk(row)} value={row.unitPrice} onChange={unitPrice => set(row.key, { unitPrice })} /></div>
       <p className="line-amount num"><span className="small">금액</span>{!readable(row) ? "확인 필요" : lines[index]!.unitPrice === null ? "포함" : krw(lines[index]!.quantity * lines[index]!.unitPrice!)}</p>
       <button type="button" className="btn" aria-label={`${name} 빼기`} disabled={rows.length === 1} onClick={() => setRows(rows.filter(other => other.key !== row.key))}>빼기</button>
       <div className="field line-text"><label htmlFor={`text-${row.key}`}>내역</label><textarea id={`text-${row.key}`} rows={1} value={row.description} maxLength={4000} onChange={event => set(row.key, { description: event.target.value })} /></div></li>;

@@ -39,10 +39,10 @@ export default async function ProjectPage({ params }: Readonly<{ params: Promise
         <section className="card"><h2>다음 할 일</h2>{next ? <><p className="next">{next.text}</p>
           <p className="small">{HOLDER_LABEL[next.holder]} 차례 · {next.dueOn ? <DueDate date={next.dueOn} today={today} /> : "정해진 기한 없음"}
             {mail && <> · <a href={mail} target="_blank" rel="noreferrer">받은 메일 열기</a></>}</p>
-          {loaded.canEdit && <FinishTodo key={next.id} projectId={project.id} todoId={next.id} />}</> : <p className="small">남은 일이 없습니다.</p>}</section>
+          {loaded.canEdit && <FinishTodo key={next.id} projectId={project.id} todo={next} />}</> : <p className="small">남은 일이 없습니다.</p>}</section>
         {others.length > 0 && <section className="card"><h2>그 밖의 일</h2><ul className="log">{others.map(todo => <li key={todo.id} className="wide">
           <span>{todo.text}{todo.dueOn && <span className="block"><DueDate date={todo.dueOn} today={today} /></span>}</span>
-          {loaded.canEdit && <FinishTodo projectId={project.id} todoId={todo.id} />}</li>)}</ul></section>}
+          {loaded.canEdit && <FinishTodo projectId={project.id} todo={todo} />}</li>)}</ul></section>}
         <section className="card"><h2>견적</h2>{quotes.length === 0 ? <p className="small">이 프로젝트에 넣은 견적이 없습니다.</p>
           : <ul className="log">{quotes.slice(0, 5).map(quote => <li key={quote.id} className="wide"><Link href={quotePath(quote)}>{shortDate(quote.quote.date, today)} {quote.quote.recipient}{isDraft(quote) && <> · <span className="nowrap">작성 중</span></>}</Link>
             <span className="num">{krw(quote.quote.supplyKrw)}</span></li>)}</ul>}

@@ -40,11 +40,11 @@ describe("quote starting points", () => {
       .map(leftOut)).toEqual([true, false, false, false, false, false]);
   });
 
-  it.each([["1500", 1500], ["1,500", 1500], [" ₩5,000 원 ", 5000], ["-5,000", -5000], ["0", 0]])("reads %j as %i", (typed, number) => {
+  it.each([["1500", 1500], ["1,500", 1500], [" ₩5,000 원 ", 5000], ["-5,000", -5000], ["0", 0], ["1,000,000,000,000", 1_000_000_000_000]])("reads %j as %i", (typed, number) => {
     expect(wholeNumber(typed)).toBe(number);
   });
 
-  it.each(["", "1.5", "1,5", "1,50,000", "1e3", "12-", "1-2-3원", "1 500", "- 5"])("refuses %j instead of reading another number", typed => {
+  it.each(["", "1.5", "1,5", "1,50,000", "1e3", "12-", "1-2-3원", "1 500", "- 5", "1000000000001", "9".repeat(309)])("refuses %j instead of reading another number", typed => {
     expect(wholeNumber(typed)).toBeNull();
   });
 });

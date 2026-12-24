@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { type Account, type Project, HOLDER_LABEL, STAGE_OPTIONS, nextOf, projectPath, stageOf } from "../lib/project-view";
 import { LineInput } from "../line-input";
-import { sendChange } from "../project-client";
+import { sendChange, useChangeKey } from "../project-client";
 
 export function ProjectForm({ project, accounts }: { readonly project?: Project; readonly accounts?: readonly Account[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const sent = useRef({ body: "", key: "" });
+  const keyFor = useChangeKey();
   const next = project && nextOf(project);
   const stage = project ? STAGE_OPTIONS.find(([, label]) => label === stageOf(project))?.[0] : "INQUIRY";
   const cancel = project ? projectPath(project) : "/projects";
@@ -26,11 +26,9 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
       name: value("name"), stage: value("stage"), nextAction: value("next"), holder: value("holder"),
       dueOn: value("next") ? value("due") : null, note: value("note"),
     };
-    const body = JSON.stringify(change);
-    if (sent.current.body !== body) sent.current = { body, key: crypto.randomUUID() };
     setBusy(true); setError("");
     try {
-      const id = await sendChange("projects", change, sent.current.key);
+      const id = await sendChange("projects", change, keyFor(change));
       router.push(`/projects/${encodeURIComponent(id)}`);
       router.refresh();
     } catch (failure) {

@@ -111,7 +111,7 @@ export function MailReview({ canEdit, known }: { readonly canEdit: boolean; read
   const list = matches.filter(mail => viewOf(mail) === view).toSorted((a, b) => (b.receivedAt ?? b.createdAt).localeCompare(a.receivedAt ?? a.createdAt));
   const today = todayKst();
   return <><div className="head"><div><h1>메일 검토</h1><p className="small">어느 거래처의 메일인지 정합니다. 메일을 보내거나 지우지 않습니다.</p></div></div>
-    <div className="tools"><input className="search" type="search" aria-label="메일 찾기" placeholder="메일 내용, 보낸 회사, 거래처" value={find}
+    <div className="tools" inert={busy}><input className="search" type="search" aria-label="메일 찾기" placeholder="메일 내용, 보낸 회사, 거래처" value={find}
         onChange={event => { setFind(event.target.value); setLimit(PAGE); }} />
       <div className="seg" role="group" aria-label="보기 범위">{(Object.keys(VIEWS) as View[]).map(key => <button key={key} type="button" aria-pressed={view === key}
         onClick={() => { setView(key); setLimit(PAGE); }}>{VIEWS[key]} {matches.filter(mail => viewOf(mail) === key).length}</button>)}</div></div>

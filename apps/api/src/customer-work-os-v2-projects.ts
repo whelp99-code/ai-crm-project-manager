@@ -37,7 +37,7 @@ const projectFields = {
 export const projectChangeSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), customerId: text(200), viaId: text(200).nullable(), ...projectFields }).strict(),
   z.object({ action: z.literal("update"), id: text(200), expectedVersion: z.number().int().positive(), ...projectFields }).strict(),
-  z.object({ action: z.literal("complete-todo"), id: text(200), todoId: text(200) }).strict(),
+  z.object({ action: z.literal("complete-todo"), id: text(200), todoId: text(200), seen: z.string().min(1).max(10_000) }).strict(),
 ]);
 type ProjectChange = z.infer<typeof projectChangeSchema>;
 type ProjectSave = Exclude<ProjectChange, { action: "complete-todo" }>;
@@ -128,15 +128,16 @@ async function saveNextAction(
 }
 
 async function finishTodo(
-  db: V2PgQueryable, workspaceId: string, projectId: string, todoId: string, evidence: string,
+  db: V2PgQueryable, workspaceId: string, projectId: string, todo: { readonly todoId: string; readonly seen: string }, evidence: string,
 ): Promise<void> {
   // A new project version makes an edit form opened earlier fail, so it cannot write the finished to-do back.
   const project = await db.query(`UPDATE cwos_engagements e SET version=version+1, updated_at=now()
     WHERE workspace_id=$1::uuid AND id=$2 AND ${live("e")}`, [workspaceId, projectId]);
   if (project.rowCount !== 1) throw new CustomerWorkOsV2Error("ENGAGEMENT_NOT_FOUND", "project is not available in this workspace");
+  // An edit rewrites the next action in place. Only the text the person saw may be finished.
   const done = await db.query(`UPDATE cwos_commitments c SET status='DONE', completion_evidence_ref=$4, version=version+1, updated_at=now()
-    WHERE workspace_id=$1::uuid AND engagement_id=$2 AND id=$3 AND ${OPEN_TODO} AND ${live("c")}`,
-  [workspaceId, projectId, todoId, evidence]);
+    WHERE workspace_id=$1::uuid AND engagement_id=$2 AND id=$3 AND description=$5 AND ${OPEN_TODO} AND ${live("c")}`,
+  [workspaceId, projectId, todo.todoId, evidence, todo.seen]);
   if (done.rowCount !== 1) throw new CustomerWorkOsV2Error("TODO_NOT_FOUND", "open to-do is not available in this project");
 }
 
@@ -199,7 +200,7 @@ export function changeProject(db: V2PgQueryable, actor: V2Actor, key: string, in
     command: `project.${input.action}`, input, statusCode: creating ? 201 : 200, operationId,
     resultFor: stored => ({ id: creating ? stored : input.id }),
     apply: async () => {
-      if (input.action === "complete-todo") return finishTodo(db, actor.workspaceId, input.id, input.todoId, evidence);
+      if (input.action === "complete-todo") return finishTodo(db, actor.workspaceId, input.id, input, evidence);
       const id = creating ? operationId : input.id;
       if (input.action === "create") await insertProject(db, actor, id, input);
       else await updateProject(db, actor.workspaceId, input);

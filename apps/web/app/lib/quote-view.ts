@@ -67,10 +67,13 @@ export function freeTitle(name: string, own: readonly Pick<Quote, "title" | "ver
   return title;
 }
 
-/** A whole number as people type or paste it: 1500, 1,500 or 5,000원. Anything else is null, so 1,5 or 1e3 is refused and never read as another number. */
+/** The most the API takes for a price or for one line. */
+export const MAX_WON = 1_000_000_000_000;
+/** A whole number as people type or paste it: 1500, 1,500 or 5,000원. Anything else, or more than MAX_WON, is null, so 1,5 or 1e3 is refused and never read as another number. */
 export function wholeNumber(text: string): number | null {
   const plain = text.trim().replace(/^₩\s*/, "").replace(/\s*원$/, "");
-  return /^-?(\d+|\d{1,3}(,\d{3})+)$/.test(plain) ? Number(plain.replaceAll(",", "")) : null;
+  const number = /^-?(\d+|\d{1,3}(,\d{3})+)$/.test(plain) ? Number(plain.replaceAll(",", "")) : NaN;
+  return Math.abs(number) <= MAX_WON ? number : null;
 }
 
 const lineName = (line: QuoteLine) => line.model || line.category || line.description.slice(0, 30);
