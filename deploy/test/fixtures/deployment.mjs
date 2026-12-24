@@ -25,6 +25,7 @@ export async function withDeployment(options, inspect) {
   const appEnv = join(root, "app.env");
   const humanEnv = join(root, "human.env");
   const native = options.nativeLogin;
+  const decision = options.decision ?? "93";
   const prior = "c4da6c0a92fd1dfea94238e888773a038fc8d8ad";
   const loginPolicy = join(root, "login-id.env");
   const dropins = units.map(unit => join(root, "units", `${unit}.service.d`,
@@ -241,7 +242,7 @@ CRM_TEST_ROOT=${JSON.stringify(root)} CRM_TEST_TMPDIR=${JSON.stringify(tmpdir())
         dori_id: "UDORIFIXTURE",
         decision_channel: "CDECISIONFIX",
         ...(options.ownerApproval === "missingToken" ? {} : { bot_token_file: botTokenFile }),
-        allowed_decisions: native ? ["93"] : ["12"],
+        allowed_decisions: native ? ["93", decision] : ["12"],
       }), { mode: 0o600 });
       const delegatedMode = ["delegatedFutureRec", "delegatedEditedAfter", "delegatedWrongThread", "delegatedOtherScope", "delegatedTableNegated", "delegatedRequest", "blanketReview", "delegatedSameScope", "delegatedValid"].includes(options.ownerApproval);
       const approvalMessage = delegatedMode
@@ -265,7 +266,7 @@ CRM_TEST_ROOT=${JSON.stringify(root)} CRM_TEST_TMPDIR=${JSON.stringify(tmpdir())
                 : options.ownerApproval === "directGrouped" ? "12, 13 승인"
                   : options.ownerApproval === "directGroupedHeld" ? "12 보류, 13 승인"
                     : options.ownerApproval === "prefixedHold" ? "보류 12, 승인 13"
-                  : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : native ? "CRM 93번 승인" : "12 반영",
+                  : options.ownerApproval === "wrongNumberPrefix" ? "123 승인" : native ? `CRM ${options.approvedDecision ?? decision}번 승인` : "12 반영",
           };
       const recommendationMessage = options.ownerApproval === "delegatedFutureRec"
         ? { ts: "1790000002.000100", user: "UDORIFIXTURE", text: "| 12 | 반영 |" }
@@ -317,7 +318,7 @@ exec /usr/bin/flock "$@"
         CRM_OWNER_APPROVAL_CONFIG: approvalConfig,
         ...(options.ownerApproval === "fixtureEnvBypass" ? { DEPLOY_SLACK_FIXTURE: bypassedFixture } : {}),
         DEPLOY_APPROVAL_RECORD: approvalRecord,
-        CRM_DECISION_NUMBER: native && !options.wrongDecision ? "93" : "12",
+        CRM_DECISION_NUMBER: native && !options.wrongDecision ? decision : "12",
         ...(native ? { CRM_LOGIN_ID_FILE: loginPolicy } : {}),
         ...(recommendationTs ? { CRM_OWNER_RECOMMENDATION_TS: recommendationTs } : {}),
         ...(options.ownerApproval === "missing"

@@ -8,7 +8,7 @@ if [[ ${1:-} == --help ]]; then
     'CRM_WEB_ORIGIN=https://<approved-origin> CRM_REVIEW_WEB_ORIGIN=https://<approved-review-origin>' \
     'OPERATOR_AUTH_API_BASE_URL=https://<approved-private-identity-origin>' \
     'CWOS_V2_OPERATOR_AUTH_STATE_PATH=<new owner-enrolled bcrypt state>' \
-    'CRM #93 only: CRM_LOGIN_ID_FILE=<private login policy> CRM_DECISION_NUMBER=93 (existing native deployment)' \
+    'Native login release: CRM_LOGIN_ID_FILE=<private login policy> CRM_DECISION_NUMBER=<number the owner approved for this release>' \
     'Optional: CRM_OWNER_RECOMMENDATION_TS CRM_DECISION_NUMBER CRM_OWNER_APPROVAL_CONFIG CRM_REPO_ROOT CRM_STATE_ROOT CRM_UNIT_ROOT CRM_APP_ENV CRM_HUMAN_ENV' \
     'CRM_NODE_BIN CRM_PNPM_BIN CRM_BUILD_SLOT CRM_PG_IMAGE CRM_LEGACY_REVIEW_ROOT CRM_PROC_ROOT'
   exit 0
@@ -32,7 +32,8 @@ if [[ ! -f $approval_verifier || ! -r $approval_verifier ]] || ! (
     parse_deploy_flags ${flag_args[@]+"${flag_args[@]}"}
   fi
   decision_number=${CRM_DECISION_NUMBER:-12}
-  if [[ -n ${CRM_LOGIN_ID_FILE:-} && $decision_number != 93 ]]; then
+  # The standing decision 12 never covers a native login release: each one names its own approved decision.
+  if [[ -n ${CRM_LOGIN_ID_FILE:-} && $decision_number == 12 ]]; then
     echo OWNER_APPROVAL_NUMBER_INVALID >&2
     exit 2
   fi
