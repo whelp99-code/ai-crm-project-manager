@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { loadProjectBook } from "../../lib/project-book";
-import { STEPS, HOLDER_LABEL, customerOf, customerPath, nextOf, projectPath, stageOf, todayKst, viaOf, webLink, won } from "../../lib/project-view";
+import { loadQuotes } from "../../lib/project-book";
+import { isCurrent, isDraft, krw, newQuotePath, quotePath } from "../../lib/quote-view";
+import { STEPS, HOLDER_LABEL, customerOf, customerPath, nextOf, projectPath, shortDate, stageOf, todayKst, viaOf, webLink, won } from "../../lib/project-view";
 import { Back, DueDate, LastEvent, LoadFailed, Log } from "../../project-parts";
 import { FinishTodo } from "../../finish-todo";
 
 export default async function ProjectPage({ params }: Readonly<{ params: Promise<{ id: string }> }>) {
-  const loaded = await loadProjectBook();
+  const loaded = await loadQuotes();
   if (!loaded.ok) return <LoadFailed />;
   const id = decodeURIComponent((await params).id);
   const project = loaded.book.projects.find(item => item.id === id);
@@ -20,6 +21,7 @@ export default async function ProjectPage({ params }: Readonly<{ params: Promise
   const via = viaOf(project);
   const next = nextOf(project);
   const others = project.todos.slice(1);
+  const quotes = loaded.quotes.filter(quote => quote.projectId === project.id && isCurrent(quote));
   const mail = next?.mail && webLink(next.mail.href);
   const partyIds = new Set(project.parties.map(party => party.id));
   const people = loaded.book.accounts.filter(account => partyIds.has(account.id))
@@ -41,6 +43,11 @@ export default async function ProjectPage({ params }: Readonly<{ params: Promise
         {others.length > 0 && <section className="card"><h2>그 밖의 일</h2><ul className="log">{others.map(todo => <li key={todo.id} className="wide">
           <span>{todo.text}{todo.dueOn && <span className="block"><DueDate date={todo.dueOn} today={today} /></span>}</span>
           {loaded.canEdit && <FinishTodo projectId={project.id} todoId={todo.id} />}</li>)}</ul></section>}
+        <section className="card"><h2>견적</h2>{quotes.length === 0 ? <p className="small">이 프로젝트에 넣은 견적이 없습니다.</p>
+          : <ul className="log">{quotes.slice(0, 5).map(quote => <li key={quote.id} className="wide"><Link href={quotePath(quote)}>{shortDate(quote.quote.date, today)} {quote.quote.recipient}{isDraft(quote) && " · 작성 중"}</Link>
+            <span className="num">{krw(quote.quote.supplyKrw)}</span></li>)}</ul>}
+          {quotes.length > 5 && <p className="small">그 밖에 {quotes.length - 5}건은 견적 화면에서 볼 수 있습니다.</p>}
+          {loaded.canEdit && <Link className="btn" href={newQuotePath(project.id)}>견적 만들기</Link>}</section>
         <section className="card"><h2>확인한 기록</h2><Log entries={project.log} today={today} /></section></div>
       <div className="flow">
         <section className="card"><h2>요약</h2><dl className="facts">

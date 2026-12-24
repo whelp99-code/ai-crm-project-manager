@@ -235,4 +235,49 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
       expect((await change({ action: "update", id, expectedVersion: 2, ...fields })).body.error).toBe("OPERATOR_PROOF_EXPIRED");
     } finally { now = started; }
   });
+
+  describe("quotes", () => {
+    const line = { group: "", option: false, category: "Sangfor", model: "HCISUS-1Y", description: "Upgrade", quantity: 3, listPrice: null, unitPrice: 1_100_005, note: "" };
+    const draft = { basedOnId: null, title: "Example HCI renewal", date: "2030-01-05", recipient: "Example partner", validity: "4 weeks", terms: "Separate", remarks: "",
+      supplier: { registration: "000-00-00000", name: "Example supplier", address: "Example street 1", contact: "Example person" },
+      lines: [line, { ...line, model: "Included part", quantity: 0, unitPrice: null }, { ...line, option: true, model: "Quarterly check", quantity: 4, unitPrice: 800_000 }] };
+    const save = (body: Json, key: string = randomUUID(), proof = owner) => call("/api/cwos/v2/quotes", proof, key, body);
+    const quotesOf = async (projectId: string) => {
+      const { status, body } = await call("/api/cwos/v2/quotes", owner);
+      expect(status, JSON.stringify(body)).toBe(200);
+      return (body.quotes as Json[]).filter(item => item.projectId === projectId);
+    };
+    const idOf = (result: { body: Json }) => (result.body.quote as { id: string }).id;
+
+    it("totals only the required lines, saves once per key and keeps every version", async () => {
+      const projectId = await create();
+      const before = await audits();
+      const key = randomUUID();
+      const body = { projectId, previousId: null, ...draft };
+      const [first, second] = await Promise.all([save(body, key), save(body, key)]);
+      expect([first.status, second.status, idOf(first) === idOf(second)]).toEqual([201, 201, true]);
+      expect(await audits()).toBe((before ?? 0) + 1);
+      const next = await save({ ...body, previousId: idOf(first), basedOnId: idOf(first), lines: [{ ...line, unitPrice: 1_000_000 }] });
+      expect(next.status, JSON.stringify(next.body)).toBe(201);
+      const rows = await quotesOf(projectId);
+      expect(rows.map(row => [row.versionLabel, row.status, row.previousId]).toSorted()).toEqual([["v1", "SUPERSEDED", null], ["v2", "DRAFT", idOf(first)]]);
+      expect(rows.find(row => row.versionLabel === "v1")?.quote).toMatchObject({ supplyKrw: 3_300_015, vatKrw: 330_002, grossKrw: 3_630_017,
+        lines: [{ amount: 3_300_015 }, { amount: null }, { amount: 3_200_000 }] });
+      expect(rows.find(row => row.versionLabel === "v2")).toMatchObject({ basedOnId: idOf(first), quote: { supplyKrw: 3_000_000, vatKrw: 300_000 } });
+    });
+
+    it("refuses an edit of an older version, a repeated title, another project's quote and a viewer", async () => {
+      const projectId = await create();
+      const body = { projectId, previousId: null, ...draft };
+      const first = idOf(await save(body));
+      const edits = await Promise.all(["one", "two"].map(remarks => save({ ...body, previousId: first, remarks })));
+      expect(edits.map(result => result.status).toSorted()).toEqual([201, 409]);
+      expect(edits.find(result => result.status === 409)?.body.error).toBe("CONCURRENT_MODIFICATION");
+      expect((await save(body)).body.error).toBe("QUOTE_TITLE_EXISTS");
+      expect((await save({ ...body, projectId: await create(), previousId: first })).status).toBe(404);
+      expect((await save({ ...body, title: "Viewer" }, randomUUID(), viewer)).body.error).toBe("VIEWER_WRITE_FORBIDDEN");
+      expect((await save({ ...body, title: "No lines", lines: [] })).body.error).toBe("INVALID_INPUT");
+      expect(await quotesOf(projectId)).toHaveLength(2);
+    });
+  });
 });

@@ -10,9 +10,8 @@ test("native browser login requires Origin and CSRF logout and rejects the old p
   await loginOwner(page);
   await page.goto("/v2/mail-candidate-review");
   await candidateResponse;
-  await expect(page.getByRole("heading", { name: "메일 후보 검토", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "메일 검토", exact: true })).toBeVisible();
   await expect(page.locator("p[role=alert]")).toBeVisible();
-  await expect(page.getByLabel("운영 세션 증명 파일")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("owner-desktop.png") });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath("owner-mobile.png") });

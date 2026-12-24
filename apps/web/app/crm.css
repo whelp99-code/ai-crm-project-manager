@@ -36,6 +36,13 @@ main { width: 100%; max-width: 1240px; padding: var(--s6) var(--s6) 80px; }
 .seg button { min-height: 38px; padding: 0 var(--s4); border: 0; border-radius: 8px; background: none; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
 .seg button:hover { color: var(--ink); }
 .seg button[aria-pressed=true] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.seg.wrap { flex-wrap: wrap; }
+.stages { margin-bottom: var(--s5); }
+.count { margin-bottom: var(--s2); }
+.choices { display: flex; flex-wrap: wrap; gap: 0 var(--s5); margin: 0; padding: 0; border: 0; }
+.choices legend { padding: 0; font-size: .875rem; color: var(--ink-2); }
+.choices label { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; }
+.choices input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s5); }
 .card > h2 { margin-bottom: var(--s3); }
 .group + .group { margin-top: var(--s6); }
@@ -46,6 +53,11 @@ main { width: 100%; max-width: 1240px; padding: var(--s6) var(--s6) 80px; }
 .row { display: grid; gap: var(--s5); padding: var(--s4) var(--s5); color: inherit; text-decoration: none; align-items: start; }
 .row.four { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.15fr) 8.5rem; }
 .row.three { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 9rem; }
+.row.accounts { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 8.5rem; }
+.row.renewal { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, .8fr) auto; align-items: center; }
+.row.pick { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 8.5rem auto; align-items: center; }
+.row.mail { grid-template-columns: minmax(0, 1fr) 17rem auto; align-items: center; }
+.more-rows { margin-top: var(--s4); }
 .row.customer { grid-template-columns: minmax(0, 1.3fr) 4rem minmax(0, 1fr) 9rem; }
 .row.action { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 a.row:hover { background: var(--surface-2); }
@@ -94,6 +106,58 @@ a.row:hover { background: var(--surface-2); }
 .guide h2 { font-size: 1.25rem; margin-bottom: var(--s2); }
 .guide p + p { margin-top: var(--s3); }
 
+.quote-form { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: var(--s5); align-items: start; }
+.flow.tight { gap: var(--s4); }
+.quote-form summary { min-height: 44px; padding: var(--s2) 0; cursor: pointer; font-size: .9375rem; }
+.totals { position: sticky; top: var(--s5); display: grid; gap: var(--s3); }
+.totals h2 + p { margin-top: calc(-1 * var(--s2)); }
+.totals .facts dd { text-align: end; }
+.changes li + li { margin-top: var(--s1); }
+.lines { margin-bottom: var(--s4); }
+.line { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 8rem 8rem auto; gap: var(--s3); align-items: end; padding: var(--s4) 0; }
+.line-text { grid-column: 1 / -1; }
+.line + .line, .line-group + .line { border-top: 1px solid var(--line); }
+.line .num { text-align: end; }
+.quote-form textarea { min-height: 44px; field-sizing: content; max-height: 12rem; }
+.line-group { padding-top: var(--s4); font-weight: 600; }
+.line-amount { display: grid; align-content: space-between; min-height: 66px; padding-bottom: var(--s2); }
+.notice { margin-bottom: var(--s4); }
+.quote-facts { display: grid; gap: var(--s1); margin-bottom: var(--s5); }
+.sheet { --form: #cbc0dc; max-width: 60rem; padding: var(--s6); border: 1px solid var(--line); border-radius: var(--r); background: #fff; color: #111; color-scheme: light; font-size: .8125rem; line-height: 1.5; print-color-adjust: exact; }
+.sheet-company { border-bottom: 1px solid #111; text-align: end; font-weight: 700; }
+.sheet h2 { margin: var(--s1) 0; background: var(--form); font-size: 1.375rem; text-align: center; letter-spacing: 1em; text-indent: 1em; }
+.sheet-date, .sheet-unit { text-align: end; }
+.sheet-top { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.sheet-top p + p { margin-top: var(--s2); }
+.sheet-top table { table-layout: fixed; }
+.sheet .sheet-side { width: 2.25em; background: var(--form); word-break: break-all; }
+.sheet-total { margin: var(--s3) 0; font-size: 1.0625rem; font-weight: 600; }
+.sheet-remarks { border: 1px solid #111; }
+.sheet-remarks h3 { padding: 1px 6px; border-bottom: 1px solid #111; background: var(--form); font-size: inherit; font-weight: 700; }
+.sheet-remarks p { min-height: 2.5em; padding: 6px; white-space: pre-line; }
+.sheet-scroll { overflow-x: auto; }
+.sheet th, .sheet td { padding: 4px 6px; border: 1px solid #111; color: #111; font-size: .75rem; vertical-align: middle; }
+.sheet th { text-align: center; font-weight: 700; }
+.sheet-top td { text-align: center; }
+.sheet thead th, .sheet tfoot th, .sheet tfoot td, .sheet-group th { background: var(--form); font-weight: 700; }
+.sheet thead th { white-space: nowrap; }
+.sheet .num { text-align: end; white-space: nowrap; }
+.sheet thead th.num { text-align: center; }
+.sheet .sheet-group th { text-align: start; background: #ece8f3; }
+.sheet tbody td:nth-child(-n+2) { min-width: 6em; text-align: center; }
+@media print {
+  @page { size: A4; margin: 14mm 12mm; }
+  .side, .no-print { display: none; }
+  .shell:has(> .side) { display: block; }
+  body, main { background: #fff; padding: 0; max-width: none; }
+  .sheet { max-width: none; padding: 0; border: 0; border-radius: 0; font-size: 9pt; }
+  .sheet th, .sheet td { font-size: 8.5pt; }
+  .sheet tr, .sheet-top { break-inside: avoid; }
+  .sheet thead { display: table-header-group; }
+  .sheet tfoot { display: table-row-group; }
+  .sheet-scroll { overflow: visible; }
+}
+
 /* Shared by the mail review, account, quote and operations pages. */
 .lead { margin: var(--s2) 0 var(--s5); color: var(--ink-2); }
 .stack { display: grid; gap: var(--s4); }
@@ -122,26 +186,38 @@ th { color: var(--ink-2); font-size: .875rem; }
   .shell:has(> .side) { display: block; }
   .side { z-index: 2; height: auto; padding: var(--s2) var(--s4); border: 0; border-bottom: 1px solid var(--line); }
   .brand { display: none; }
-  .side nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s1); }
-  .side a { justify-content: center; }
+  .side nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s1); }
+  .side a { justify-content: center; padding: 0 var(--s1); }
   .side .more { display: flex; margin: 0; padding: 0; border: 0; overflow-x: auto; font-size: .875rem; }
   .side .more a { flex: none; min-height: 40px; }
   main { padding: var(--s5) var(--s4) 64px; }
-  .two { grid-template-columns: minmax(0, 1fr); }
+  .two, .quote-form { grid-template-columns: minmax(0, 1fr); }
+  .totals { position: static; }
+  .row.renewal, .row.pick { grid-template-columns: minmax(0, 1fr) auto; }
+  .line { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 640px) {
   h1 { font-size: 1.5rem; }
   .row { padding: var(--s4); }
   .row.four, .row.three { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .row.accounts { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s4); }
+  .row.accounts > :nth-child(even) { text-align: end; }
   .row.customer { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s4); }
+  .row.customer > :nth-child(even) { text-align: end; }
   .row .money { text-align: start; }
   .label { display: inline; color: var(--ink-2); }
   .row .money .block, .row .turn { display: inline; }
   .row .turn::after { content: ": "; }
   .card { padding: var(--s4); }
   .seg { width: 100%; }
+  .seg.wide-only { display: none; }
+  .stages { display: grid; grid-template-columns: repeat(3, 1fr); }
   .seg button { flex: 1; padding: 0 var(--s2); }
   .log > li:not(.wide) { grid-template-columns: minmax(0, 1fr); }
   .log > li:not(.wide) .small .block { display: inline; }
   .pair { grid-template-columns: 1fr; }
+  .row.renewal, .row.pick, .row.mail { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .sheet { padding: var(--s4); }
+  .sheet-top { grid-template-columns: 1fr; }
+  .sheet-scroll table { min-width: 40rem; }
 }

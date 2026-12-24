@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const MAIN = [["/projects", "프로젝트"], ["/todo", "할 일"], ["/customers", "고객사"]] as const;
-const MORE = [["/v2/mail-candidate-review", "메일 검토"], ["/v2/accounts", "거래처 등록"], ["/v2/quote-renewal", "견적·재계약"], ["/guide", "사용 설명서"]] as const;
+const MAIN = [["/projects", "프로젝트"], ["/todo", "할 일"], ["/quotes", "견적"], ["/customers", "거래처"]] as const;
+const MORE = [["/v2/mail-candidate-review", "메일 검토"], ["/guide", "사용 설명서"]] as const;
 
 export function SiteNav() {
   const path = usePathname();

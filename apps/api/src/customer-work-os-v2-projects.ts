@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CustomerWorkOsV2Error, type V2Actor } from "@ai-crm/domain/customer-work-os-v2";
 import type { V2PgQueryable } from "./customer-work-os-v2-runtime-core.js";
+import { DOMAIN_REF } from "./customer-work-os-v2-accounts.js";
 import { commitOwnerChange } from "./customer-work-os-v2-owner-change.js";
 
 const HOLDERS = ["us", "customer", "partner", "manufacturer"] as const;
@@ -16,7 +17,7 @@ const PREVIOUS_NAME = "previous-name";
 const PROGRESS = "project-progress";
 const ALIAS = "account-alias";
 // to_jsonb: databases built from the migrations alone have no archived_at column.
-const live = (row: string) => `to_jsonb(${row})->>'archived_at' IS NULL`;
+export const live = (row: string) => `to_jsonb(${row})->>'archived_at' IS NULL`;
 const kstDate = (column: string) => `to_char(${column} AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD')`;
 const OPEN_TODO = "status IN ('OPEN','IN_PROGRESS','WAITING')";
 /** The first open to-do is the next action. The list and the edit must agree on it. */
@@ -80,6 +81,7 @@ export async function listProjects(db: V2PgQueryable, workspaceId: string) {
     WHERE e.workspace_id=$1::uuid AND ${live("e")} ORDER BY e.name, e.id`, [workspaceId])).rows;
   const accounts = (await db.query(
     `SELECT a.id, a.name, a.kinds,
+       CASE WHEN a.source_ref LIKE '${DOMAIN_REF}%' THEN substr(a.source_ref, ${DOMAIN_REF.length + 1}) END AS "mailDomain",
        COALESCE((SELECT json_agg(v.summary ORDER BY v.id) FROM cwos_activities v WHERE v.workspace_id=a.workspace_id
            AND v.account_id=a.id AND v.engagement_id IS NULL AND v.evidence_ref='${ALIAS}' AND ${live("v")}), '[]') AS aliases,
        COALESCE((SELECT json_agg(json_build_object('name', c.name, 'title', c.title, 'email', c.email, 'phone', c.phone)

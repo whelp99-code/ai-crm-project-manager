@@ -5,7 +5,7 @@ import { CustomerWorkOsV2Error, type V2Actor } from "@ai-crm/domain/customer-wor
 import type { V2PgQueryable } from "./customer-work-os-v2-runtime-core.js";
 import { commitOwnerChange } from "./customer-work-os-v2-owner-change.js";
 
-const DOMAIN_REF = "mail-domain://";
+export const DOMAIN_REF = "mail-domain://";
 // Anyone can hold an address here, so the domain never identifies one company.
 const SHARED_MAIL_DOMAINS = new Set([
   "gmail.com", "googlemail.com", "naver.com", "daum.net", "hanmail.net", "kakao.com", "nate.com",

@@ -1,0 +1,88 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useRef, useState } from "react";
+import { type Quote, type QuoteLine, type Supplier, changesFrom, krw, quotePath, quoteTotals, signedKrw, wonDigits } from "../lib/quote-view";
+import { sendChange } from "../project-client";
+
+interface Row extends Omit<QuoteLine, "quantity" | "unitPrice"> { readonly key: string; readonly quantity: string; readonly unitPrice: string }
+const grouped = (value: string) => value === "" || value === "-" ? value : Number(value).toLocaleString("ko-KR");
+const rowOf = (line: QuoteLine, key: string): Row => ({ ...line, key, quantity: String(line.quantity), unitPrice: line.unitPrice === null ? "" : String(line.unitPrice) });
+const lineOf = ({ key: _key, quantity, unitPrice, ...line }: Row): QuoteLine => ({ group: line.group, option: line.option, category: line.category, model: line.model.trim(),
+  description: line.description.trim(), listPrice: line.listPrice, note: line.note, quantity: Number(quantity) || 0, unitPrice: unitPrice === "" || unitPrice === "-" ? null : Number(unitPrice) });
+const blank = (key: string, option = false): Row => rowOf({ group: option ? "Options" : "", option, category: "", model: "", description: "", quantity: 1, listPrice: null, unitPrice: null, note: "" }, key);
+
+/** `previous` edits a draft into its next version. `base` only fills the form of a new quote. */
+export function QuoteEditor({ projectId, title, base, previous, supplier, today }: {
+  readonly projectId: string; readonly title: string; readonly base?: Quote | undefined; readonly previous?: Quote | undefined;
+  readonly supplier: Supplier; readonly today: string;
+}) {
+  const router = useRouter();
+  const from = previous ?? base;
+  const [rows, setRows] = useState<readonly Row[]>(() => from ? from.quote.lines.map((line, index) => rowOf(line, `${index}`)) : [blank("0")]);
+  const nextKey = useRef(rows.length);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const sent = useRef({ body: "", key: "" });
+  const lines = rows.map(lineOf);
+  const totals = quoteTotals(lines);
+  const changes = base ? changesFrom(base.quote.lines, lines) : [];
+  const set = (key: string, next: Partial<Row>) => setRows(rows.map(row => row.key === key ? { ...row, ...next } : row));
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const fields = new FormData(event.currentTarget);
+    const value = (name: string) => String(fields.get(name) ?? "").trim();
+    const change = { projectId, previousId: previous?.id ?? null, basedOnId: previous ? previous.basedOnId : base?.id ?? null,
+      title: previous?.title ?? value("title"), date: value("date"), recipient: value("recipient"), validity: value("validity"), terms: value("terms"),
+      remarks: value("remarks"), supplier: { registration: value("registration"), name: value("supplierName"), address: value("supplierAddress"), contact: value("contact") }, lines };
+    const body = JSON.stringify(change);
+    if (sent.current.body !== body) sent.current = { body, key: crypto.randomUUID() };
+    setBusy(true); setError("");
+    try {
+      const id = await sendChange("quotes", change, sent.current.key, {
+        INVALID_INPUT: "빈 칸을 확인해 주세요. 품목마다 모델번호나 내역이 있어야 합니다.",
+        CONCURRENT_MODIFICATION: "이 견적이 다른 곳에서 먼저 바뀌었습니다. 적은 내용은 그대로 두었으니, 새 창에서 새 버전을 확인해 주세요." });
+      router.push(quotePath({ id }));
+      router.refresh();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "저장하지 못했습니다."); setBusy(false); }
+  }
+  const lineRow = (row: Row, index: number) => {
+    const name = row.model || row.category || `${index + 1}번째 품목`;
+    return <li key={row.key} className="line">
+      <div className="field"><label htmlFor={`model-${row.key}`}>모델번호</label><input id={`model-${row.key}`} value={row.model} maxLength={200} onChange={event => set(row.key, { model: event.target.value })} /></div>
+      <div className="field"><label htmlFor={`count-${row.key}`}>수량</label><input id={`count-${row.key}`} className="num" inputMode="numeric" required value={grouped(row.quantity)} onChange={event => set(row.key, { quantity: event.target.value.replace(/\D/g, "") })} /></div>
+      <div className="field"><label htmlFor={`price-${row.key}`}>단가</label><input id={`price-${row.key}`} className="num" inputMode="numeric" pattern="-?[\d,]*\d" title="금액을 숫자로 적거나 비워 두세요. 비우면 포함으로 표시합니다." placeholder="포함" value={grouped(row.unitPrice)} onChange={event => set(row.key, { unitPrice: wonDigits(event.target.value) })} /></div>
+      <p className="line-amount num"><span className="small">금액</span>{lines[index]!.unitPrice === null ? "포함" : krw(lines[index]!.quantity * lines[index]!.unitPrice!)}</p>
+      <button type="button" className="btn" aria-label={`${name} 빼기`} disabled={rows.length === 1} onClick={() => setRows(rows.filter(other => other.key !== row.key))}>빼기</button>
+      <div className="field line-text"><label htmlFor={`text-${row.key}`}>내역</label><textarea id={`text-${row.key}`} rows={1} value={row.description} maxLength={4000} onChange={event => set(row.key, { description: event.target.value })} /></div></li>;
+  };
+  const section = (option: boolean) => rows.flatMap((row, index) => row.option !== option ? [] : [
+    ...(row.group && !option && rows.slice(0, index).findLast(other => !other.option)?.group !== row.group ? [<li key={`${row.key}-group`} className="line-group">{row.group}</li>] : []), lineRow(row, index)]);
+  return <form className="quote-form" onSubmit={submit}>
+    <div className="flow">
+      <section className="card"><h2>받는 곳과 조건</h2><div className="flow tight">
+        {!previous && <div className="field"><label htmlFor="title">견적 제목</label><input id="title" name="title" required maxLength={200} defaultValue={title} /></div>}
+        <div className="pair"><div className="field"><label htmlFor="recipient">수신</label><input id="recipient" name="recipient" required maxLength={200} defaultValue={from?.quote.recipient} placeholder="회사 이름과 담당자" /></div>
+          <div className="field"><label htmlFor="date">견적일</label><input id="date" name="date" type="date" required defaultValue={previous?.quote.date ?? today} /></div></div>
+        <div className="pair"><div className="field"><label htmlFor="validity">유효기간</label><input id="validity" name="validity" required maxLength={200} defaultValue={from?.quote.validity ?? "견적일로부터 4주"} /></div>
+          <div className="field"><label htmlFor="terms">결제 조건</label><input id="terms" name="terms" required maxLength={200} defaultValue={from?.quote.terms ?? "별도 협의"} /></div></div>
+        <div className="field"><label htmlFor="remarks">비고 (선택)</label><textarea id="remarks" name="remarks" rows={2} maxLength={4000} defaultValue={from?.quote.remarks} /></div>
+        <details open={!supplier.name} onInvalidCapture={event => { event.currentTarget.open = true; }}><summary>우리 회사 정보</summary><div className="flow tight">
+          <div className="pair"><div className="field"><label htmlFor="supplierName">상호</label><input id="supplierName" name="supplierName" required maxLength={100} defaultValue={supplier.name} /></div>
+            <div className="field"><label htmlFor="registration">사업자번호</label><input id="registration" name="registration" required maxLength={50} defaultValue={supplier.registration} /></div></div>
+          <div className="field"><label htmlFor="supplierAddress">사업장 주소</label><input id="supplierAddress" name="supplierAddress" required maxLength={300} defaultValue={supplier.address} /></div>
+          <div className="field"><label htmlFor="contact">발신</label><input id="contact" name="contact" required maxLength={300} defaultValue={supplier.contact} /></div></div></details></div></section>
+      <section className="card"><h2>품목</h2><ul className="lines">{section(false)}</ul>
+        <button type="button" className="btn" onClick={() => setRows([...rows, blank(`${nextKey.current++}`)])}>품목 넣기</button></section>
+      <section className="card"><h2>옵션</h2><p className="small">견적서에 보이지만 합계에는 넣지 않습니다.</p><ul className="lines">{section(true)}</ul>
+        <button type="button" className="btn" onClick={() => setRows([...rows, blank(`${nextKey.current++}`, true)])}>옵션 넣기</button></section></div>
+    <aside className="card totals"><h2>합계</h2><dl className="facts"><dt>공급가</dt><dd className="num">{krw(totals.supplyKrw)}</dd><dt>부가세</dt><dd className="num">{krw(totals.vatKrw)}</dd>
+      <dt>부가세 포함</dt><dd className="num"><strong>{krw(totals.grossKrw)}</strong></dd></dl>
+      {base && <><h2>지난 견적과 비교</h2><p className="num">공급가 {signedKrw(totals.supplyKrw - base.quote.supplyKrw)}</p>
+        <ul className="small changes">{changes.slice(0, 12).map((change, index) => <li key={index}>{change}</li>)}{changes.length > 12 && <li>그 밖에 {changes.length - 12}건</li>}</ul></>}
+      {error && <p className="warn" role="alert">{error}</p>}
+      <div className="actions"><button className="btn primary" disabled={busy}>{busy ? "저장 중" : "저장"}</button>
+        <Link className="btn" href={previous ? quotePath(previous) : "/quotes"}>취소</Link></div></aside></form>;
+}

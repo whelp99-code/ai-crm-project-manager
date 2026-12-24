@@ -138,6 +138,16 @@ describe("CRM-owned web authentication against the real API", () => {
     expect(api.status).toBe(401);
   });
 
+  it("tells the login page when the API is unreachable instead of calling the session expired", async () => {
+    const f = await fixture();
+    const login = await submitSelfEntry(f.request({ password, totp: "287082" }), f.config);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("connection refused")));
+    try {
+      const page = await middleware(new NextRequest(`${webOrigin}/projects`, { headers: { cookie: f.cookieOf(login) } }));
+      expect(page.headers.get("location")).toBe(`${webOrigin}/login?state=unavailable`);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("redirects Next internal URLs to the admitted web origin without trusting forwarded hosts", async () => {
     await fixture();
     const redirected = await middleware(new NextRequest("http://localhost:44083/v2/quote-renewal", {

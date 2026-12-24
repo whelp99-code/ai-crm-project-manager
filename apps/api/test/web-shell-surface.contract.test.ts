@@ -37,7 +37,7 @@ describe("G003 web shell surface contracts (E2E-S0-01 static)", () => {
   it("menu opens the project pages and the guide keeps /work and /approvals reachable", () => {
     expect(read("layout.tsx")).toContain("<SiteNav />");
     const menu = read("site-nav.tsx");
-    for (const path of ["/projects", "/todo", "/customers", "/guide"]) expect(menu).toContain(`"${path}"`);
+    for (const path of ["/projects", "/todo", "/quotes", "/customers", "/guide"]) expect(menu).toContain(`"${path}"`);
     const guide = read("guide/page.tsx");
     expect(guide).toContain('href="/work"');
     expect(guide).toContain('href="/approvals"');
