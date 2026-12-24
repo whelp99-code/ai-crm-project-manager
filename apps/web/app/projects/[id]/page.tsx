@@ -44,7 +44,7 @@ export default async function ProjectPage({ params }: Readonly<{ params: Promise
           <span>{todo.text}{todo.dueOn && <span className="block"><DueDate date={todo.dueOn} today={today} /></span>}</span>
           {loaded.canEdit && <FinishTodo projectId={project.id} todoId={todo.id} />}</li>)}</ul></section>}
         <section className="card"><h2>견적</h2>{quotes.length === 0 ? <p className="small">이 프로젝트에 넣은 견적이 없습니다.</p>
-          : <ul className="log">{quotes.slice(0, 5).map(quote => <li key={quote.id} className="wide"><Link href={quotePath(quote)}>{shortDate(quote.quote.date, today)} {quote.quote.recipient}{isDraft(quote) && " · 작성 중"}</Link>
+          : <ul className="log">{quotes.slice(0, 5).map(quote => <li key={quote.id} className="wide"><Link href={quotePath(quote)}>{shortDate(quote.quote.date, today)} {quote.quote.recipient}{isDraft(quote) && <> · <span className="nowrap">작성 중</span></>}</Link>
             <span className="num">{krw(quote.quote.supplyKrw)}</span></li>)}</ul>}
           {quotes.length > 5 && <p className="small">그 밖에 {quotes.length - 5}건은 견적 화면에서 볼 수 있습니다.</p>}
           {loaded.canEdit && <Link className="btn" href={newQuotePath(project.id)}>견적 만들기</Link>}</section>

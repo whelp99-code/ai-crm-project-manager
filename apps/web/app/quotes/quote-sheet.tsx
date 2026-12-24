@@ -15,15 +15,15 @@ export function QuoteSheet({ quote }: { readonly quote: QuoteBody }) {
     <p className="sheet-total">총 공급가: <strong className="num">₩{krw(quote.supplyKrw)}</strong> (부가세 별도)</p>
     <section className="sheet-remarks"><h3>Remarks</h3><p>{quote.remarks}</p></section>
     <p className="sheet-unit">단위: 원</p>
-    <div className="sheet-scroll"><table><thead><tr><th>종목</th><th>모델번호</th><th>내역</th><th className="num">수량</th>{priced && <th className="num">소비자단가</th>}<th className="num">공급단가</th><th className="num">공급합계</th></tr></thead>
+    <div className="sheet-lines"><table><thead><tr><th>종목</th><th>모델번호</th><th>내역</th><th className="num">수량</th>{priced && <th className="num">소비자단가</th>}<th className="num">공급단가</th><th className="num">공급합계</th></tr></thead>
       <tbody>{rows.map((line, index) => {
         const before = rows[index - 1];
         const heading = line.option && !before?.option ? "옵션 (합계에 넣지 않음)" : !line.option && line.group && before?.group !== line.group ? line.group : "";
         const amount = amountOf(line);
         return <Fragment key={index}>{heading && <tr className="sheet-group"><th colSpan={width} scope="colgroup">{heading}</th></tr>}
           <tr><td>{line.category !== before?.category || heading ? line.category : ""}</td><td>{line.model}</td><td className="note">{line.description}{line.note && ` (${line.note})`}</td>
-            <td className="num">{line.quantity.toLocaleString("ko-KR")}</td>{priced && <td className="num">{line.listPrice?.toLocaleString("ko-KR")}</td>}
-            <td className="num">{line.unitPrice?.toLocaleString("ko-KR") ?? "포함"}</td><td className="num">{amount?.toLocaleString("ko-KR")}</td></tr></Fragment>;
+            <td className="num" data-label="수량">{line.quantity.toLocaleString("ko-KR")}</td>{priced && <td className="num" data-label="소비자단가">{line.listPrice?.toLocaleString("ko-KR")}</td>}
+            <td className="num" data-label="단가">{line.unitPrice?.toLocaleString("ko-KR") ?? "포함"}</td><td className="num" data-label="합계">{amount?.toLocaleString("ko-KR")}</td></tr></Fragment>;
       })}</tbody>
       <tfoot><tr><th rowSpan={3} colSpan={2}>제안가</th><th colSpan={width - 3}>공급가</th><td className="num">{quote.supplyKrw.toLocaleString("ko-KR")}</td></tr>
         <tr><th colSpan={width - 3}>부가세</th><td className="num">{quote.vatKrw.toLocaleString("ko-KR")}</td></tr>

@@ -38,6 +38,7 @@ main { width: 100%; max-width: 1240px; padding: var(--s6) var(--s6) 80px; }
 .seg button[aria-pressed=true] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 .seg.wrap { flex-wrap: wrap; }
 .stages { margin-bottom: var(--s5); }
+.nowrap { white-space: nowrap; }
 .count { margin-bottom: var(--s2); }
 .choices { display: flex; flex-wrap: wrap; gap: 0 var(--s5); margin: 0; padding: 0; border: 0; }
 .choices legend { padding: 0; font-size: .875rem; color: var(--ink-2); }
@@ -135,7 +136,6 @@ a.row:hover { background: var(--surface-2); }
 .sheet-remarks { border: 1px solid #111; }
 .sheet-remarks h3 { padding: 1px 6px; border-bottom: 1px solid #111; background: var(--form); font-size: inherit; font-weight: 700; }
 .sheet-remarks p { min-height: 2.5em; padding: 6px; white-space: pre-line; }
-.sheet-scroll { overflow-x: auto; }
 .sheet th, .sheet td { padding: 4px 6px; border: 1px solid #111; color: #111; font-size: .75rem; vertical-align: middle; }
 .sheet th { text-align: center; font-weight: 700; }
 .sheet-top td { text-align: center; }
@@ -155,7 +155,6 @@ a.row:hover { background: var(--surface-2); }
   .sheet tr, .sheet-top { break-inside: avoid; }
   .sheet thead { display: table-header-group; }
   .sheet tfoot { display: table-row-group; }
-  .sheet-scroll { overflow: visible; }
 }
 
 /* Shared by the mail review, account, quote and operations pages. */
@@ -219,5 +218,19 @@ th { color: var(--ink-2); font-size: .875rem; }
   .row.renewal, .row.pick, .row.mail { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .sheet { padding: var(--s4); }
   .sheet-top { grid-template-columns: 1fr; }
-  .sheet-scroll table { min-width: 40rem; }
+}
+/* The printed form keeps its table. On a phone each quote line becomes a block, so no amount is off the screen. */
+@media screen and (max-width: 640px) {
+  .sheet-lines :is(table, tbody, tfoot) { display: block; }
+  .sheet-lines thead, .sheet-lines td:empty, .sheet-lines tfoot th[rowspan] { display: none; }
+  .sheet-lines tr { display: flex; flex-wrap: wrap; gap: 0 var(--s4); padding: var(--s2) 6px; border: 1px solid #111; border-top: 0; }
+  .sheet-lines tbody tr:first-child { border-top: 1px solid #111; }
+  .sheet .sheet-lines tr :is(td, th) { flex: 1 0 100%; min-width: 0; padding: 0; border: 0; text-align: start; font-size: .8125rem; }
+  .sheet .sheet-lines td:nth-child(2) { font-weight: 700; }
+  .sheet .sheet-lines td[data-label] { flex: 0 1 auto; }
+  .sheet .sheet-lines td[data-label="합계"] { margin-inline-start: auto; font-weight: 700; }
+  .sheet-lines td[data-label]::before { content: attr(data-label) " "; font-weight: 400; color: #555; }
+  .sheet-lines .sheet-group { background: #ece8f3; }
+  .sheet-lines tfoot tr { justify-content: space-between; background: var(--form); }
+  .sheet .sheet-lines tfoot :is(th, td) { flex: none; }
 }

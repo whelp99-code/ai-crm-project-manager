@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../app/lib/project-view";
-import { type Quote, freeTitle, quotesFor, sameCustomer, wonDigits } from "../app/lib/quote-view";
+import { type Quote, freeTitle, isRenewal, quotesFor, sameCustomer, wonDigits } from "../app/lib/quote-view";
 import { suggestAccount } from "../app/v2/mail-candidate-review/review-client";
 
 const project = (id: string, name: string, customer?: string): Project => ({
@@ -21,6 +21,11 @@ describe("quote starting points", () => {
     expect(quotesFor(projects[0]!, projects, quotes).map(item => [item.quote.projectId, item.close])).toEqual([["before", true], ["side", false]]);
     expect(quotesFor(projects[4]!, projects, quotes).map(item => item.quote.projectId)).toEqual(["unknown"]);
     expect(projects.map(other => sameCustomer(projects[0]!, other))).toEqual([true, true, true, false, false]);
+  });
+
+  it("counts a project as a renewal by its type or its name", () => {
+    expect([{ type: "renewal", name: "Example" }, { type: "opportunity", name: "Example 라이선스 갱신 (2031)" }, { type: "opportunity", name: "Example" }]
+      .map(isRenewal)).toEqual([true, true, false]);
   });
 
   it("gives a second quote its own title and leaves dated past quotes out of the count", () => {

@@ -19,6 +19,8 @@ export interface Quote {
 export const isDraft = (quote: Quote) => quote.status === "DRAFT";
 /** A saved edit leaves the older version behind; lists show only the newest one. */
 export const isCurrent = (quote: Quote) => quote.status !== "SUPERSEDED";
+/** Projects made on the CRM screens carry no renewal type, so the name counts as well. */
+export const isRenewal = (project: Pick<Project, "type" | "name">) => project.type === "renewal" || project.name.includes("갱신");
 export const quotePath = (quote: Pick<Quote, "id">) => `/quotes/${encodeURIComponent(quote.id)}`;
 export const newQuotePath = (projectId: string, fromId?: string) =>
   `/quotes/new?${new URLSearchParams({ project: projectId, ...(fromId ? { from: fromId } : {}) })}`;

@@ -14,6 +14,6 @@ export function FinishTodo({ projectId, todoId }: { readonly projectId: string; 
     try { await sendChange("projects", { action: "complete-todo", id: projectId, todoId }, key); router.refresh(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "처리하지 못했습니다."); }
   });
-  return <span className="finish"><button type="button" className="btn" disabled={busy} onClick={finish}>{busy ? "저장 중" : "처리함"}</button>
+  return <span className="finish"><button type="button" className="btn" disabled={busy} onClick={finish}>{busy ? "저장 중" : "처리 완료"}</button>
     {error && <span className="small warn" role="alert">{error}</span>}</span>;
 }

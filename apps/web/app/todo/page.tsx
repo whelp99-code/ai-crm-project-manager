@@ -27,7 +27,7 @@ export default async function TodoPage() {
       {loaded.canEdit && <FinishTodo projectId={project.id} todoId={todo.id} />}</li>;
   };
   const sections = [
-    { title: "답장 확인", hint: "메일에 답장이 없던 문의입니다. 전화나 메신저로 답했으면 처리함을 눌러 주세요.", items: replies.map(row) },
+    { title: "답장 확인", hint: "메일에 답장이 없던 문의입니다. 전화나 메신저로 답했으면 처리 완료를 눌러 주세요.", items: replies.map(row) },
     { title: "날짜가 정해진 일", hint: "", items: ours.filter(item => item.todo.dueOn).map(row) },
     { title: "우리가 할 일", hint: "", items: ours.filter(item => !item.todo.dueOn).map(row) },
     { title: "기술지원", hint: "프로젝트와 따로 관리하는 문의", items: support.map(project => <li key={project.id}><Link className="row action" href={projectPath(project)}>
