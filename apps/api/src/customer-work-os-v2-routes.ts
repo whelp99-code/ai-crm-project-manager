@@ -21,6 +21,7 @@ import { readNormalizedBusinessProjection } from "./customer-work-os-v2-normaliz
 import { OperatorStepUpError, type OperatorStepUpService } from "./operator-step-up.js";
 import { accountCreateSchema, accountForSenderDomain, assertEngagementParty, createAccount, listAccounts } from "./customer-work-os-v2-accounts.js";
 import { changeProject, listProjects, projectChangeSchema } from "./customer-work-os-v2-projects.js";
+import { listQuotes, quoteSaveSchema, saveQuote } from "./customer-work-os-v2-quotes.js";
 import { contractTermsSchema, renewalDraftRequestSchema } from "./customer-work-os-v2-document-schemas.js";
 
 export interface CustomerWorkOsV2ActorBinding {
@@ -321,6 +322,8 @@ function status(error: CustomerWorkOsV2Error): number {
       "STALE_APPROVAL",
       "CANDIDATE_CONFLICT",
       "ACCOUNT_ALREADY_EXISTS",
+      "QUOTE_TITLE_EXISTS",
+      "QUOTE_NOT_EDITABLE",
       "MAIL_DOMAIN_ALREADY_REGISTERED",
       "MAIL_ALREADY_MAPPED",
       "ENGAGEMENT_PARTY_MISMATCH",
@@ -749,6 +752,24 @@ export function registerCustomerWorkOsV2Routes(
       const scope = ownerScope(request);
       await runtime.readAuthorized(scope.actor);
       return reply.status(200).send(await scope.run(scope.actor.workspaceId, db => listProjects(db, scope.actor.workspaceId)));
+    } catch (error) { return sendKnownError(reply, error); }
+  });
+
+  app.get("/api/cwos/v2/quotes", async (request, reply) => {
+    try {
+      const scope = ownerScope(request);
+      await runtime.readAuthorized(scope.actor);
+      return reply.status(200).send({ quotes: await scope.run(scope.actor.workspaceId, db => listQuotes(db, scope.actor.workspaceId)) });
+    } catch (error) { return sendKnownError(reply, error); }
+  });
+
+  app.post("/api/cwos/v2/quotes", async (request, reply) => {
+    try {
+      const scope = ownerScope(request);
+      const parsed = quoteSaveSchema.safeParse(request.body);
+      if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid quote");
+      const key = header(request, "idempotency-key");
+      return reply.status(201).send({ quote: await scope.run(scope.actor.workspaceId, db => saveQuote(db, scope.actor, key, parsed.data)) });
     } catch (error) { return sendKnownError(reply, error); }
   });
 
