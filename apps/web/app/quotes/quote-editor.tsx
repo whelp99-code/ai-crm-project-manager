@@ -97,7 +97,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     <aside className="totals"><div className="card"><h2>합계</h2><dl className="facts"><dt>공급가</dt><dd className="num">{krw(totals.supplyKrw)}</dd><dt>부가세</dt><dd className="num">{krw(totals.vatKrw)}</dd>
       <dt>부가세 포함</dt><dd className="num"><strong>{krw(totals.grossKrw)}</strong></dd></dl>
       {base && <><h2>지난 견적과 비교</h2><p className="num">공급가 {signedKrw(totals.supplyKrw - base.quote.supplyKrw)}</p>
-        {omitted.length > 0 && <p className="small warn">지난 견적이 합계에 넣지 않은 품목: {omitted.map(line => `${line.model || line.description} ${krw(amountOf(line)!)}`).join(", ")}. 새 견적은 옵션이 아닌 품목의 금액을 모두 합계에 넣습니다.</p>}
+        {omitted.length > 0 && <p className="small warn">지난 견적이 합계에 넣지 않은 품목: {omitted.map(line => `${line.model || line.description} ${krw(amountOf(line)!)}`).join(", ")}. 이 견적에서는 단가를 적은 품목이 모두 합계에 들어갑니다. 단가를 비운 품목과 옵션은 들어가지 않습니다.</p>}
         <ul className="small changes">{changes.slice(0, 12).map((change, index) => <li key={index}>{change}</li>)}{changes.length > 12 && <li>그 밖에 {changes.length - 12}건</li>}</ul></>}</div>
       <div className="save">{error && <p className="warn" role="alert">{error}</p>}
       <div className="actions"><p className="save-total num"><span className="small">부가세 포함</span> <strong>{krw(totals.grossKrw)}</strong></p><button className="btn primary" disabled={busy}>{busy ? "저장 중" : "저장"}</button>
