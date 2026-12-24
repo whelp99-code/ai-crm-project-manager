@@ -74,6 +74,13 @@ describe("CWOS v2 Mail candidate review", () => {
     const again = auto.inbox.reviewMailCandidate({ id: "r2", workspaceId: "ws", candidateId: candidate.id, outcome: "LINKED", accountId: "acct-1" }, owner, at);
     expect(() => auto.inbox.autoMapMailCandidate({ ...auto.input, id: "link-2", reviewId: again.id }, worker, at)).toThrowError(expect.objectContaining({ code: "MAIL_ALREADY_MAPPED" }));
 
+    const shared = linked();
+    shared.inbox.autoMapMailCandidate(shared.input, worker, at);
+    const sibling = shared.inbox.createMailCandidate({ ...candidate, id: "sibling", providerEventId: "sibling-event" }, worker, at);
+    const discarded = shared.inbox.reviewMailCandidate({ id: "r-sibling", workspaceId: "ws", candidateId: sibling.id, outcome: "DISCARDED" }, owner, at);
+    shared.inbox.undoMailCandidateReview({ id: "undo-sibling", workspaceId: "ws", candidateId: sibling.id, reviewId: discarded.id }, owner, at);
+    expect(shared.inbox.exportState().mailWorkLinks).toMatchObject([{ id: "link-1", linkStatus: "ACTIVE" }]);
+
     const chosen = linked();
     chosen.inbox.mapWork({ ...source, id: "owner-link", workItemId: "eng-2" }, owner, at);
     expect(() => chosen.inbox.autoMapMailCandidate(chosen.input, worker, at)).toThrowError(expect.objectContaining({ code: "MAIL_ALREADY_MAPPED" }));

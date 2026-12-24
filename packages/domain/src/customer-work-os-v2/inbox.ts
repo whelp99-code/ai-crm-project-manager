@@ -138,7 +138,7 @@ export class UnifiedInboxService {
     this.mailCandidateReviews.set(item.id, item);
     // The automatic project link rested on this account link. A project a person chose stays.
     for (const link of this.mailWorkLinks.values()) {
-      if (link.linkStatus !== "ACTIVE" || link.linkedByPrincipalId !== candidate.createdByPrincipalId || link.workspaceId !== candidate.workspaceId || link.provider !== candidate.provider || link.mailbox !== candidate.mailbox || link.sourceLocator !== candidate.sourceLocator) continue;
+      if (link.linkStatus !== "ACTIVE" || link.linkedByPrincipalId !== candidate.createdByPrincipalId || link.sourceEventId !== candidate.providerEventId || link.workspaceId !== candidate.workspaceId || link.provider !== candidate.provider || link.mailbox !== candidate.mailbox || link.sourceLocator !== candidate.sourceLocator) continue;
       const corrected: MailWorkLink = { ...link, linkStatus: "CORRECTED", correctionReason: `REVIEW_UNDONE:${item.id}`, version: link.version + 1 };
       this.mailWorkLinks.set(corrected.id, corrected);
       this.enqueue({ id: `outbox-correction-${corrected.id}-${corrected.version}`, workspaceId: corrected.workspaceId, kind: "WORK_LINK_CORRECTED", workItemId: null, sourceEventId: corrected.sourceEventId, linkId: corrected.id, status: "PENDING", createdAt: reviewedAt, version: 1 });
