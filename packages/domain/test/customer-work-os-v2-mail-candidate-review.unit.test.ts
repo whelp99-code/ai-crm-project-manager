@@ -52,4 +52,32 @@ describe("CWOS v2 Mail candidate review", () => {
     expect(() => inbox.autoLinkMailCandidate({ ...input, id: "auto-2" }, worker, "2026-10-09T00:03:00.000Z"))
       .toThrowError(expect.objectContaining({ code: "MAIL_CANDIDATE_ALREADY_REVIEWED" }));
   });
+
+  it("maps linked mail to a project once, keeps a person's project, and releases its own when the account link is undone", () => {
+    const at = "2026-10-09T00:01:00.000Z";
+    const linked = () => {
+      const inbox = new UnifiedInboxService();
+      inbox.createMailCandidate(candidate, worker, at);
+      const review = inbox.autoLinkMailCandidate({ id: "auto-1", workspaceId: "ws", candidateId: candidate.id, accountId: "acct-1", senderDomain: "acme.test" }, worker, at);
+      return { inbox, review, input: { id: "link-1", workspaceId: "ws", candidateId: candidate.id, reviewId: review.id, engagementId: "eng-1" } };
+    };
+    const source = { workspaceId: "ws", provider: candidate.provider, mailbox: candidate.mailbox, sourceLocator: candidate.sourceLocator, sourceEventId: candidate.providerEventId };
+
+    const auto = linked();
+    for (const actor of [owner, { ...worker, principalId: "another-service" }]) {
+      expect(() => auto.inbox.autoMapMailCandidate(auto.input, actor, at)).toThrowError(expect.objectContaining({ code: "MAIL_CANDIDATE_WRITER_REQUIRED" }));
+    }
+    expect(() => auto.inbox.autoMapMailCandidate({ ...auto.input, reviewId: "stale" }, worker, at)).toThrowError(expect.objectContaining({ code: "MAIL_CANDIDATE_REVIEW_NOT_ACTIVE" }));
+    expect(auto.inbox.autoMapMailCandidate(auto.input, worker, at)).toMatchObject({ workItemId: "eng-1", linkStatus: "ACTIVE" });
+    auto.inbox.undoMailCandidateReview({ id: "undo-1", workspaceId: "ws", candidateId: candidate.id, reviewId: auto.review.id }, owner, at);
+    expect(auto.inbox.exportState().mailWorkLinks).toMatchObject([{ id: "link-1", linkStatus: "CORRECTED", correctionReason: "REVIEW_UNDONE:undo-1" }]);
+    const again = auto.inbox.reviewMailCandidate({ id: "r2", workspaceId: "ws", candidateId: candidate.id, outcome: "LINKED", accountId: "acct-1" }, owner, at);
+    expect(() => auto.inbox.autoMapMailCandidate({ ...auto.input, id: "link-2", reviewId: again.id }, worker, at)).toThrowError(expect.objectContaining({ code: "MAIL_ALREADY_MAPPED" }));
+
+    const chosen = linked();
+    chosen.inbox.mapWork({ ...source, id: "owner-link", workItemId: "eng-2" }, owner, at);
+    expect(() => chosen.inbox.autoMapMailCandidate(chosen.input, worker, at)).toThrowError(expect.objectContaining({ code: "MAIL_ALREADY_MAPPED" }));
+    chosen.inbox.undoMailCandidateReview({ id: "undo-1", workspaceId: "ws", candidateId: candidate.id, reviewId: chosen.review.id }, owner, at);
+    expect(chosen.inbox.exportState().mailWorkLinks).toMatchObject([{ id: "owner-link", workItemId: "eng-2", linkStatus: "ACTIVE" }]);
+  });
 });

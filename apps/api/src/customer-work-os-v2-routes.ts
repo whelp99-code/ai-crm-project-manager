@@ -19,7 +19,7 @@ import {
 } from "./customer-work-os-v2-runtime.js";
 import { readNormalizedBusinessProjection } from "./customer-work-os-v2-normalized-projection.js";
 import { OperatorStepUpError, type OperatorStepUpService } from "./operator-step-up.js";
-import { accountCreateSchema, accountForSenderDomain, createAccount, listAccounts } from "./customer-work-os-v2-accounts.js";
+import { accountCreateSchema, accountForSenderDomain, assertEngagementParty, createAccount, listAccounts } from "./customer-work-os-v2-accounts.js";
 import { contractTermsSchema, renewalDraftRequestSchema } from "./customer-work-os-v2-document-schemas.js";
 
 export interface CustomerWorkOsV2ActorBinding {
@@ -69,6 +69,12 @@ const autoLinkRequestSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
   candidateId: z.string().regex(/^mail-candidate-[a-f0-9]{64}$/),
   senderDomain: z.string().trim().toLowerCase().min(3).max(253),
+}).strict();
+
+const autoMapRequestSchema = z.object({
+  expectedVersion: z.number().int().nonnegative(),
+  candidateId: z.string().regex(/^mail-candidate-[a-f0-9]{64}$/),
+  engagementId: z.string().trim().min(1),
 }).strict();
 
 const reviewRequestSchema = z.discriminatedUnion("action", [
@@ -315,6 +321,8 @@ function status(error: CustomerWorkOsV2Error): number {
       "CANDIDATE_CONFLICT",
       "ACCOUNT_ALREADY_EXISTS",
       "MAIL_DOMAIN_ALREADY_REGISTERED",
+      "MAIL_ALREADY_MAPPED",
+      "ENGAGEMENT_PARTY_MISMATCH",
     ].includes(error.code)
   ) {
     return 409;
@@ -559,6 +567,33 @@ export function registerCustomerWorkOsV2Routes(
               candidateId, accountId, senderDomain },
           });
           return reply.status(200).send({ review: result.result, runtimeVersion: result.envelope.version });
+        } catch (error) { return sendKnownError(reply, error); }
+      });
+      app.post("/api/cwos/v2/mail-candidates/auto-map", async (request, reply) => {
+        try {
+          const authenticatedActor = actor(request, options.actorBinding);
+          const parsed = autoMapRequestSchema.safeParse(request.body);
+          if (!parsed.success) throw new CustomerWorkOsV2Error("INVALID_INPUT", "invalid Mail candidate auto-map request");
+          const { candidateId, engagementId, expectedVersion } = parsed.data;
+          const pool = options.normalizedProjectionPool ?? (rawPool ? scopedPool(rawPool) : undefined);
+          if (!pool?.withWorkspaceScope) throw new CustomerWorkOsV2Error("NORMALIZED_STORAGE_REQUIRED", "workspace-scoped engagements require PostgreSQL");
+          const envelope = await runtime.readAuthorized(authenticatedActor);
+          const review = (envelope.state.inbox.mailCandidateReviews ?? [])
+            .filter(item => item.workspaceId === authenticatedActor.workspaceId && item.candidateId === candidateId)
+            .sort((left, right) => left.version - right.version).at(-1);
+          if (review?.outcome !== "LINKED" || !review.accountId) {
+            throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_REVIEW_NOT_ACTIVE", "mail candidate has no active account link");
+          }
+          const { accountId } = review;
+          await pool.withWorkspaceScope(authenticatedActor.workspaceId, db =>
+            assertEngagementParty(db, authenticatedActor.workspaceId, engagementId, accountId));
+          const result = await runtime.command({
+            workspaceId: authenticatedActor.workspaceId, actor: authenticatedActor, expectedVersion,
+            idempotencyKey: header(request, "idempotency-key"), command: "mail.candidate.autoMap",
+            payload: { id: `mail-link-auto-${v2Hash({ workspaceId: authenticatedActor.workspaceId, candidateId })}`,
+              candidateId, reviewId: review.id, engagementId },
+          });
+          return reply.status(200).send({ workLink: result.result, runtimeVersion: result.envelope.version });
         } catch (error) { return sendKnownError(reply, error); }
       });
     }
@@ -878,7 +913,7 @@ export function registerCustomerWorkOsV2Routes(
         );
       }
       const commandName = command.trim();
-      if (commandName.startsWith("mail.candidate.review") || commandName === "mail.candidate.autoLink" || commandName === "w05.contractDraft") {
+      if (commandName.startsWith("mail.candidate.review") || commandName === "mail.candidate.autoLink" || commandName === "mail.candidate.autoMap" || commandName === "w05.contractDraft") {
         throw new CustomerWorkOsV2Error("TRUSTED_REVIEW_ROUTE_REQUIRED", "candidate reviews must use the trusted review route");
       }
       const idempotencyKey = header(request, "idempotency-key");

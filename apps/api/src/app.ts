@@ -146,7 +146,8 @@ export function createApp(options: CustomerWorkOsV2AppOptions = {}): FastifyInst
         const ownCandidate = request.method === "GET" && path !== undefined
           && /^\/api\/cwos\/v2\/mail-candidates\/mail-candidate-[a-f0-9]{64}$/.test(path);
         if ((request.method === "POST" && path === "/api/cwos/v2/mail-candidates")
-          || (request.method === "POST" && path === "/api/cwos/v2/mail-candidates/auto-link" && machineBinding.mailSenderAccounts)
+          || (request.method === "POST" && machineBinding.mailSenderAccounts
+            && (path === "/api/cwos/v2/mail-candidates/auto-link" || path === "/api/cwos/v2/mail-candidates/auto-map"))
           || (request.method === "GET" && path === "/health")
           || ownCandidate) return;
         return reply.status(403).send({ error: "MAIL_CANDIDATE_CREATE_ONLY" });

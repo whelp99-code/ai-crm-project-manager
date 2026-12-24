@@ -108,6 +108,26 @@ export class UnifiedInboxService {
     const item: MailCandidateReview = { id: required(input.id, "review.id"), workspaceId: input.workspaceId, candidateId: candidate.id, outcome: "LINKED", accountId: required(input.accountId, "accountId"), companyName: null, reason: `SENDER_DOMAIN:${required(input.senderDomain, "senderDomain")}`, reviewedByPrincipalId: actor.principalId, reviewedAt: required(reviewedAt, "reviewedAt"), undoOf: null, version: 1 };
     this.mailCandidateReviews.set(item.id, item); return copy(item);
   }
+  /** Service-side project link for a candidate already linked to an account. A project a person chose or corrected is never replaced. */
+  autoMapMailCandidate(input: { id: string; workspaceId: string; candidateId: string; reviewId: string; engagementId: string }, actor: V2Actor, createdAt: string): MailWorkLink {
+    assertWorkspace(actor.workspaceId, input.workspaceId);
+    const candidate = this.getMailCandidate(input.workspaceId, input.candidateId);
+    if (actor.kind !== "service" || candidate.createdByPrincipalId !== actor.principalId) {
+      throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_WRITER_REQUIRED", "only the service that created the candidate may link it automatically");
+    }
+    const active = this.mailCandidateReviewHistory(input.workspaceId, candidate.id).at(-1);
+    if (active?.outcome !== "LINKED" || active.id !== input.reviewId) {
+      throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_REVIEW_NOT_ACTIVE", "a project link needs the active account link it was checked against");
+    }
+    const source = { workspaceId: candidate.workspaceId, provider: candidate.provider, mailbox: candidate.mailbox, sourceLocator: candidate.sourceLocator };
+    if ([...this.mailWorkLinks.values()].some(item => item.workspaceId === source.workspaceId && item.provider === source.provider && item.mailbox === source.mailbox && item.sourceLocator === source.sourceLocator)) {
+      throw new CustomerWorkOsV2Error("MAIL_ALREADY_MAPPED", "mail already has a project link");
+    }
+    const item: MailWorkLink = { ...source, id: required(input.id, "link.id"), sourceEventId: candidate.providerEventId, workItemId: required(input.engagementId, "engagementId"), linkedByPrincipalId: actor.principalId, correctionReason: null, linkStatus: "ACTIVE", version: 1 };
+    this.mailWorkLinks.set(item.id, item);
+    this.enqueue({ id: `outbox-link-${item.id}`, workspaceId: item.workspaceId, kind: "WORK_LINKED", workItemId: item.workItemId, sourceEventId: item.sourceEventId, linkId: item.id, status: "PENDING", createdAt, version: 1 });
+    return copy(item);
+  }
   undoMailCandidateReview(input: { id: string; workspaceId: string; candidateId: string; reviewId: string }, actor: V2Actor, reviewedAt: string): MailCandidateReview {
     assertStepUp(actor); assertWorkspace(actor.workspaceId, input.workspaceId);
     const candidate = this.getMailCandidate(input.workspaceId, input.candidateId);
@@ -115,7 +135,15 @@ export class UnifiedInboxService {
     const active = history.at(-1);
     if (!active || active.id !== input.reviewId || active.outcome === "UNDONE") throw new CustomerWorkOsV2Error("MAIL_CANDIDATE_REVIEW_NOT_ACTIVE", "only the latest active review can be undone");
     const item: MailCandidateReview = { id: required(input.id, "review.id"), workspaceId: input.workspaceId, candidateId: candidate.id, outcome: "UNDONE", accountId: null, companyName: null, reason: null, reviewedByPrincipalId: actor.principalId, reviewedAt: required(reviewedAt, "reviewedAt"), undoOf: active.id, version: active.version + 1 };
-    this.mailCandidateReviews.set(item.id, item); return copy(item);
+    this.mailCandidateReviews.set(item.id, item);
+    // The automatic project link rested on this account link. A project a person chose stays.
+    for (const link of this.mailWorkLinks.values()) {
+      if (link.linkStatus !== "ACTIVE" || link.linkedByPrincipalId !== candidate.createdByPrincipalId || link.workspaceId !== candidate.workspaceId || link.provider !== candidate.provider || link.mailbox !== candidate.mailbox || link.sourceLocator !== candidate.sourceLocator) continue;
+      const corrected: MailWorkLink = { ...link, linkStatus: "CORRECTED", correctionReason: `REVIEW_UNDONE:${item.id}`, version: link.version + 1 };
+      this.mailWorkLinks.set(corrected.id, corrected);
+      this.enqueue({ id: `outbox-correction-${corrected.id}-${corrected.version}`, workspaceId: corrected.workspaceId, kind: "WORK_LINK_CORRECTED", workItemId: null, sourceEventId: corrected.sourceEventId, linkId: corrected.id, status: "PENDING", createdAt: reviewedAt, version: 1 });
+    }
+    return copy(item);
   }
   getMailCandidate(workspaceId: string, candidateId: string): MailCandidate {
     const candidate = this.mailCandidates.get(required(candidateId, "candidateId"));

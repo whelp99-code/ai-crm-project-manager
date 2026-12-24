@@ -56,6 +56,20 @@ export async function accountForSenderDomain(
     : new CustomerWorkOsV2Error("MAIL_SENDER_DOMAIN_NOT_ADMITTED", "sender domain has no approved account");
 }
 
+/** Mail may join a project on its own only when the CRM already lists the linked account as a party of that project. */
+export async function assertEngagementParty(
+  db: V2PgQueryable, workspaceId: string, engagementId: string, accountId: string,
+): Promise<void> {
+  const { rows } = await db.query<{ party: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM cwos_engagement_parties party
+        WHERE party.workspace_id=$1::uuid AND party.engagement_id=engagement.id AND party.account_id=$3
+          AND to_jsonb(party)->>'archived_at' IS NULL) AS party
+       FROM cwos_engagements engagement WHERE workspace_id=$1::uuid AND id=$2
+        AND to_jsonb(engagement)->>'archived_at' IS NULL`, [workspaceId, engagementId, accountId]);
+  if (!rows[0]) throw new CustomerWorkOsV2Error("ENGAGEMENT_NOT_FOUND", "engagement is not available in this workspace");
+  if (!rows[0].party) throw new CustomerWorkOsV2Error("ENGAGEMENT_PARTY_MISMATCH", "linked account is not a party of this engagement");
+}
+
 /** Call inside one workspace-scoped transaction: the account and its audit event commit together. */
 export async function createAccount(db: V2PgQueryable, actor: V2Actor, key: string, input: AccountInput) {
   const { workspaceId, principalId } = actor;

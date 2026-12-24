@@ -373,6 +373,11 @@ export function executeV2Command(
         id: str(input, "id"), workspaceId: actor.workspaceId, candidateId: str(input, "candidateId"),
         accountId: str(input, "accountId"), senderDomain: str(input, "senderDomain"),
       }, actor, now);
+    case "mail.candidate.autoMap":
+      return platform.inbox.autoMapMailCandidate({
+        id: str(input, "id"), workspaceId: actor.workspaceId, candidateId: str(input, "candidateId"),
+        reviewId: str(input, "reviewId"), engagementId: str(input, "engagementId"),
+      }, actor, now);
     case "mail.candidate.review": {
       assertStepUpHuman(actor);
       const outcome = str(input, "outcome");
