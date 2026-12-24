@@ -53,7 +53,15 @@ export function saveQuote(db: V2PgQueryable, actor: V2Actor, key: string, input:
       const { projectId, previousId, basedOnId, title, ...quote } = input;
       const project = await db.query(`SELECT 1 FROM cwos_engagements e WHERE workspace_id=$1::uuid AND id=$2 AND ${live("e")}`, [workspaceId, projectId]);
       if (project.rowCount !== 1) throw new CustomerWorkOsV2Error("ENGAGEMENT_NOT_FOUND", "project is not available in this workspace");
-      if (basedOnId && !await find(basedOnId)) throw new CustomerWorkOsV2Error("QUOTE_NOT_FOUND", "source quote is not available");
+      if (basedOnId) {
+        const base = await find(basedOnId);
+        const related = base && (base.projectId === projectId || (await db.query(
+          `SELECT 1 FROM cwos_engagement_parties own JOIN cwos_engagement_parties other
+              ON other.workspace_id=own.workspace_id AND other.account_id=own.account_id AND other.role='customer' AND ${live("other")}
+            WHERE own.workspace_id=$1::uuid AND own.engagement_id=$2 AND own.role='customer' AND ${live("own")} AND other.engagement_id=$3 LIMIT 1`,
+          [workspaceId, projectId, base.projectId])).rowCount === 1);
+        if (!related) throw new CustomerWorkOsV2Error("QUOTE_NOT_FOUND", "source quote is not available for this customer");
+      }
       let label = "v1";
       if (previousId) {
         const previous = await find(previousId);

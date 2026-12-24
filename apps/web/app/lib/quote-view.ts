@@ -44,6 +44,7 @@ function distance(project: Project, other: Project): number {
   const own = words(project);
   return 1 / (1 + [...words(other)].filter(word => own.has(word)).length);
 }
+export const sameCustomer = (project: Project, other: Project) => Number.isFinite(distance(project, other));
 /** Quotes to start from, nearest work first and newest first within it. `close` marks the ones worth suggesting unasked. */
 export function quotesFor(project: Project, projects: readonly Project[], quotes: readonly Quote[]) {
   const far = new Map(projects.map(other => [other.id, distance(project, other)]));

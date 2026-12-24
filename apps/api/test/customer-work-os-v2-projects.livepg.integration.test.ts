@@ -266,6 +266,16 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
       expect(rows.find(row => row.versionLabel === "v2")).toMatchObject({ basedOnId: idOf(first), quote: { supplyKrw: 3_000_000, vatKrw: 300_000 } });
     });
 
+    it("starts a quote from the same customer's project only", async () => {
+      const source = await create({ name: "Source job" });
+      const basedOnId = idOf(await save({ projectId: source, previousId: null, ...draft }));
+      const same = await save({ projectId: await create({ name: "Next job" }), previousId: null, ...draft, basedOnId });
+      expect(same.status, JSON.stringify(same.body)).toBe(201);
+      const other = await create({ name: "Other customer job", customerId: partnerId, viaId: null });
+      expect((await save({ projectId: other, previousId: null, ...draft, basedOnId })).body.error).toBe("QUOTE_NOT_FOUND");
+      expect(await quotesOf(other)).toHaveLength(0);
+    });
+
     it("refuses an edit of an older version, a repeated title, another project's quote and a viewer", async () => {
       const projectId = await create();
       const body = { projectId, previousId: null, ...draft };

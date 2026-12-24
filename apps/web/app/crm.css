@@ -31,7 +31,7 @@ main { width: 100%; max-width: 1240px; padding: var(--s6) var(--s6) 80px; }
 .shell:not(:has(> .side)) main { margin: 0 auto; }
 .head { display: flex; flex-wrap: wrap; gap: var(--s4); justify-content: space-between; align-items: center; margin-bottom: var(--s5); }
 .tools { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin-bottom: var(--s4); }
-.search { flex: 1 1 16rem; min-height: 44px; padding: 0 var(--s4); border: 1px solid var(--ink-2); border-radius: 8px; background: var(--surface); }
+.search { flex: 1 1 16rem; min-width: 0; min-height: 44px; padding: 0 var(--s4); border: 1px solid var(--ink-2); border-radius: 8px; background: var(--surface); }
 .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-2); }
 .seg button { min-height: 38px; padding: 0 var(--s4); border: 0; border-radius: 8px; background: none; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
 .seg button:hover { color: var(--ink); }

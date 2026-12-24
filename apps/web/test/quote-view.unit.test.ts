@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../app/lib/project-view";
-import { type Quote, freeTitle, quotesFor, wonDigits } from "../app/lib/quote-view";
+import { type Quote, freeTitle, quotesFor, sameCustomer, wonDigits } from "../app/lib/quote-view";
 import { suggestAccount } from "../app/v2/mail-candidate-review/review-client";
 
 const project = (id: string, name: string, customer?: string): Project => ({
@@ -20,6 +20,7 @@ describe("quote starting points", () => {
     const quotes = projects.slice(1).map(({ id }) => quote(id));
     expect(quotesFor(projects[0]!, projects, quotes).map(item => [item.quote.projectId, item.close])).toEqual([["before", true], ["side", false]]);
     expect(quotesFor(projects[4]!, projects, quotes).map(item => item.quote.projectId)).toEqual(["unknown"]);
+    expect(projects.map(other => sameCustomer(projects[0]!, other))).toEqual([true, true, true, false, false]);
   });
 
   it("gives a second quote its own title and leaves dated past quotes out of the count", () => {
