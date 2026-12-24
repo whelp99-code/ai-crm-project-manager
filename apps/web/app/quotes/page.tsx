@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { loadQuotes } from "../lib/project-book";
 import { byUrgency, customerOf, groupOf, isProject, nextOf, stageOf, todayKst } from "../lib/project-view";
-import { isCurrent, isDraft, quotesFor } from "../lib/quote-view";
+import { isCurrent, isDraft, isRenewal, quotesFor } from "../lib/quote-view";
 import { LoadFailed } from "../project-parts";
 import { QuoteList } from "./quote-list";
 
@@ -18,7 +18,7 @@ export default async function QuotesPage() {
       date: quote.quote.date, recipient: quote.quote.recipient, supplyKrw: quote.quote.supplyKrw, draft: isDraft(quote), version: quote.versionLabel,
       models: [...new Set(quote.quote.lines.map(line => line.model).filter(Boolean))] };
   });
-  const renewals = projects.filter(project => project.type === "renewal" && groupOf(project) === "live" && ["문의", "제안"].includes(stageOf(project)))
+  const renewals = projects.filter(project => isRenewal(project) && groupOf(project) === "live" && ["문의", "제안"].includes(stageOf(project)))
     .toSorted(byUrgency).map(project => {
       const drafted = loaded.quotes.find(quote => quote.projectId === project.id && isDraft(quote));
       const last = quotesFor(project, projects, loaded.quotes).find(item => item.close)?.quote;

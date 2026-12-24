@@ -266,6 +266,34 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
       expect(rows.find(row => row.versionLabel === "v2")).toMatchObject({ basedOnId: idOf(first), quote: { supplyKrw: 3_000_000, vatKrw: 300_000 } });
     });
 
+    it("starts a quote from the same customer's project only", async () => {
+      const source = await create({ name: "Source job" });
+      const basedOnId = idOf(await save({ projectId: source, previousId: null, ...draft }));
+      const same = await save({ projectId: await create({ name: "Next job" }), previousId: null, ...draft, basedOnId });
+      expect(same.status, JSON.stringify(same.body)).toBe(201);
+      const other = await create({ name: "Other customer job", customerId: partnerId, viaId: null });
+      expect((await save({ projectId: other, previousId: null, ...draft, basedOnId })).body.error).toBe("QUOTE_NOT_FOUND");
+      await admin.query(`INSERT INTO cwos_engagement_parties(id,workspace_id,engagement_id,account_id,role,is_primary,commercial_responsibility,delivery_responsibility)
+        VALUES($1,$2::uuid,$3,$4,'customer',false,false,false)`, [`party-${randomUUID()}`, workspaceId, other, customerId]);
+      expect((await save({ projectId: other, previousId: null, ...draft, basedOnId })).body.error).toBe("QUOTE_NOT_FOUND");
+      expect(await quotesOf(other)).toHaveLength(0);
+    });
+
+    it("keeps a draft editable, with its source, after the source project moves to another customer", async () => {
+      const source = await create({ name: "Moved source job" });
+      const basedOnId = idOf(await save({ projectId: source, previousId: null, ...draft }));
+      const projectId = await create({ name: "Kept job" });
+      const previousId = idOf(await save({ projectId, previousId: null, ...draft, basedOnId }));
+      const moved = await admin.query(`UPDATE cwos_engagement_parties SET account_id=$3 WHERE workspace_id=$1::uuid AND engagement_id=$2 AND role='customer'`,
+        [workspaceId, source, partnerId]);
+      expect(moved.rowCount).toBe(1);
+      const edited = await save({ projectId, previousId, ...draft, basedOnId });
+      expect(edited.status, JSON.stringify(edited.body)).toBe(201);
+      const kept = await admin.query<{ source: string }>("SELECT metadata->>'basedOnId' AS source FROM cwos_artifacts WHERE workspace_id=$1::uuid AND id=$2",
+        [workspaceId, idOf(edited)]);
+      expect(kept.rows[0]?.source).toBe(basedOnId);
+    });
+
     it("refuses an edit of an older version, a repeated title, another project's quote and a viewer", async () => {
       const projectId = await create();
       const body = { projectId, previousId: null, ...draft };

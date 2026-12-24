@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { type Account, type Project, HOLDER_LABEL, STAGE_OPTIONS, nextOf, projectPath, stageOf } from "../lib/project-view";
+import { LineInput } from "../line-input";
 import { sendChange } from "../project-client";
 
 export function ProjectForm({ project, accounts }: { readonly project?: Project; readonly accounts?: readonly Account[] }) {
@@ -39,7 +40,7 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
   }
   return <form className="card form" onSubmit={submit}>
     <div className="field"><label htmlFor="name">프로젝트 이름</label>
-      <input id="name" name="name" required maxLength={200} defaultValue={project?.name} placeholder="고객사, 제품, 업무 순서로" /></div>
+      <LineInput id="name" required maxLength={200} defaultValue={project?.name} placeholder="고객사, 제품, 업무 순서로" /></div>
     {accounts && <div className="pair">
       <div className="field"><label htmlFor="customer">고객사</label><select id="customer" name="customer" required defaultValue="">
         <option value="" disabled>고르기</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select>
@@ -51,7 +52,7 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
         {STAGE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
       <div className="field"><label htmlFor="holder">누구 차례</label><select id="holder" name="holder" defaultValue={next?.holder ?? "us"}>
         {Object.entries(HOLDER_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div></div>
-    <div className="field"><label htmlFor="next">다음 할 일</label><input id="next" name="next" maxLength={500} defaultValue={next?.text} />
+    <div className="field"><label htmlFor="next">다음 할 일</label><LineInput id="next" maxLength={500} defaultValue={next?.text} />
       <p className="small">비워 두고 저장하면 남은 일이 없는 것으로 표시합니다.</p></div>
     <div className="field"><label htmlFor="due">기한 (선택)</label><input id="due" name="due" type="date" defaultValue={next?.dueOn ?? ""} /></div>
     <div className="field"><label htmlFor="note">메모</label><textarea id="note" name="note" rows={4} maxLength={4000} defaultValue={project?.note ?? ""} /></div>

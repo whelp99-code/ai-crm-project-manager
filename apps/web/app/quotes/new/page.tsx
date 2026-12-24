@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadQuotes } from "../../lib/project-book";
 import { customerOf, groupOf, isProject, shortDate, todayKst } from "../../lib/project-view";
-import { freeTitle, krw, newQuotePath, quotePath, quotesFor } from "../../lib/quote-view";
+import { freeTitle, krw, newQuotePath, quotePath, quotesFor, sameCustomer } from "../../lib/quote-view";
 import { Back, LoadFailed } from "../../project-parts";
 import { QuoteEditor } from "../quote-editor";
 import { ProjectPicker } from "./project-picker";
@@ -35,7 +35,8 @@ export default async function NewQuotePage({ searchParams }: Readonly<{ searchPa
         <li className="row pick"><span><strong>빈 견적</strong><span className="small">{choices.length ? "품목을 직접 적습니다" : "이 고객사의 지난 견적이 없어 직접 적습니다"}</span></span>
           <span /><span /><span className="actions"><Link className="btn" href={newQuotePath(project.id, "blank")}>직접 쓰기</Link></span></li></ul></>;
   }
-  const base = from === "blank" ? undefined : loaded.quotes.find(quote => quote.id === from);
+  const base = from === "blank" ? undefined : loaded.quotes.find(quote => quote.id === from
+    && projects.some(other => other.id === quote.projectId && sameCustomer(project, other)));
   if (from !== "blank" && !base) notFound();
   const supplier = (base ?? loaded.quotes[0])?.quote.supplier ?? { registration: "", name: "", address: "", contact: "" };
   return <><Back href={newQuotePath(project.id)}>다른 견적에서 시작</Back>

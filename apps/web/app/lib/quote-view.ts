@@ -19,6 +19,8 @@ export interface Quote {
 export const isDraft = (quote: Quote) => quote.status === "DRAFT";
 /** A saved edit leaves the older version behind; lists show only the newest one. */
 export const isCurrent = (quote: Quote) => quote.status !== "SUPERSEDED";
+/** Projects made on the CRM screens carry no renewal type, so the name counts as well. */
+export const isRenewal = (project: Pick<Project, "type" | "name">) => project.type === "renewal" || project.name.includes("갱신");
 export const quotePath = (quote: Pick<Quote, "id">) => `/quotes/${encodeURIComponent(quote.id)}`;
 export const newQuotePath = (projectId: string, fromId?: string) =>
   `/quotes/new?${new URLSearchParams({ project: projectId, ...(fromId ? { from: fromId } : {}) })}`;
@@ -44,6 +46,7 @@ function distance(project: Project, other: Project): number {
   const own = words(project);
   return 1 / (1 + [...words(other)].filter(word => own.has(word)).length);
 }
+export const sameCustomer = (project: Project, other: Project) => Number.isFinite(distance(project, other));
 /** Quotes to start from, nearest work first and newest first within it. `close` marks the ones worth suggesting unasked. */
 export function quotesFor(project: Project, projects: readonly Project[], quotes: readonly Quote[]) {
   const far = new Map(projects.map(other => [other.id, distance(project, other)]));
