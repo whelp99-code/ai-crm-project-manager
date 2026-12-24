@@ -16,7 +16,7 @@ export default async function CustomerPage({ params }: Readonly<{ params: Promis
   const projects = loaded.book.projects.filter(isProject).filter(project => customerOf(project)?.id === id)
     .toSorted((a, b) => ORDER.indexOf(stageOf(a)) - ORDER.indexOf(stageOf(b)) || byUrgency(a, b));
   const via = [...new Set(projects.flatMap(viaOf))];
-  const recent = projects.flatMap(project => project.log).toSorted((a, b) => b.on.localeCompare(a.on)).slice(0, 12);
+  const recent = projects.flatMap(project => project.log).toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 12);
   return <><Back href="/customers">고객사 목록</Back>
     <div className="head"><div><h1>{account.name}</h1>{via.length > 0 && <p className="small">거쳐 가는 회사: {via.join(", ")}</p>}</div></div>
     <div className="flow">

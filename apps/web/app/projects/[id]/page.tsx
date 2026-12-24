@@ -15,6 +15,8 @@ export default async function ProjectPage({ params }: Readonly<{ params: Promise
   const stage = stageOf(project);
   const at = STEPS.findIndex(step => step === stage);
   const customer = customerOf(project);
+  // An archived account keeps its name here but has no customer page.
+  const listed = loaded.book.accounts.some(account => account.id === customer?.id);
   const via = viaOf(project);
   const next = nextOf(project);
   const others = project.todos.slice(1);
@@ -25,7 +27,7 @@ export default async function ProjectPage({ params }: Readonly<{ params: Promise
   return <>
     <Back href="/projects">프로젝트 목록</Back>
     <div className="head"><div><h1>{project.name}</h1><p className="small">
-      {customer ? <Link href={customerPath(customer.id)}>{customer.name}</Link> : "고객 확인 필요"}{via.length > 0 && ` · ${via.join(", ")} 경유`}</p></div>
+      {customer && listed ? <Link href={customerPath(customer.id)}>{customer.name}</Link> : customer?.name ?? "고객 확인 필요"}{via.length > 0 && ` · ${via.join(", ")} 경유`}</p></div>
       {loaded.canEdit && <Link className="btn" href={`${projectPath(project)}/edit`}>고치기</Link>}</div>
     <div className="flow">
       <section className="card" aria-label="진행 상황">{at < 0 ? <p className="next">{stage}</p>

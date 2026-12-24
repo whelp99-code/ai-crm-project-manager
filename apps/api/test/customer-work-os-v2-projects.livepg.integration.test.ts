@@ -201,6 +201,18 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
     expect(project.log.map(entry => entry.text)).toEqual(["Evening", "Morning"]);
   });
 
+  it("keeps the hold reason and the to-do's own status and owner when only the note is edited", async () => {
+    const id = await create();
+    await admin.query("UPDATE cwos_engagements SET stage='ON_HOLD', terminal_reason='Waiting for budget' WHERE workspace_id=$1 AND id=$2", [workspaceId, id]);
+    await admin.query("UPDATE cwos_commitments SET status='IN_PROGRESS', owner_principal_id='colleague' WHERE workspace_id=$1 AND engagement_id=$2", [workspaceId, id]);
+    expect((await change({ action: "update", id, expectedVersion: 1, ...fields, holder: "us", stage: "ON_HOLD", note: "Only the note" })).status).toBe(200);
+    const stored = async () => (await admin.query(`SELECT e.terminal_reason, c.status, c.owner_principal_id FROM cwos_engagements e
+      JOIN cwos_commitments c ON c.engagement_id=e.id WHERE e.workspace_id=$1 AND e.id=$2`, [workspaceId, id])).rows;
+    expect(await stored()).toEqual([{ terminal_reason: "Waiting for budget", status: "IN_PROGRESS", owner_principal_id: "colleague" }]);
+    expect((await change({ action: "update", id, expectedVersion: 2, ...fields, holder: "customer", stage: "PROPOSAL" })).status).toBe(200);
+    expect(await stored()).toEqual([{ terminal_reason: null, status: "WAITING", owner_principal_id: "party:customer" }]);
+  });
+
   it("refuses viewers, unknown accounts and unknown projects", async () => {
     const count = await audits();
     expect((await change({ action: "create", customerId, viaId: null, ...fields }, randomUUID(), viewer)).body.error).toBe("VIEWER_WRITE_FORBIDDEN");

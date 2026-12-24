@@ -21,6 +21,8 @@ const kstDate = (column: string) => `to_char(${column} AT TIME ZONE 'Asia/Seoul'
 const OPEN_TODO = "status IN ('OPEN','IN_PROGRESS','WAITING')";
 /** The first open to-do is the next action. The list and the edit must agree on it. */
 const TODO_ORDER = "priority DESC, created_at DESC, id";
+/** Someone outside the company holds the to-do. Everything else is shown as ours. */
+const THEIRS = "c.status='WAITING' AND c.owner_principal_id LIKE 'party:%'";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const projectFields = {
@@ -47,7 +49,7 @@ export async function listProjects(db: V2PgQueryable, workspaceId: string) {
           FROM cwos_engagement_parties p JOIN cwos_accounts a ON a.workspace_id=p.workspace_id AND a.id=p.account_id
          WHERE p.workspace_id=e.workspace_id AND p.engagement_id=e.id AND ${live("p")}), '[]') AS parties,
        COALESCE((SELECT json_agg(json_build_object('id', c.id, 'text', c.description,
-                   'holder', CASE WHEN c.status='WAITING' AND c.owner_principal_id LIKE 'party:%'
+                   'holder', CASE WHEN ${THEIRS}
                                   THEN substr(c.owner_principal_id, 7) ELSE 'us' END,
                    'dueOn', ${kstDate("c.due_at")},
                    'mail', CASE WHEN m.id IS NULL THEN NULL ELSE json_build_object('title', m.summary,
@@ -55,7 +57,7 @@ export async function listProjects(db: V2PgQueryable, workspaceId: string) {
                    ORDER BY c.${TODO_ORDER.replaceAll(", ", ", c.")})
           FROM cwos_commitments c LEFT JOIN cwos_activities m ON m.workspace_id=c.workspace_id AND m.id=c.source_activity_id
          WHERE c.workspace_id=e.workspace_id AND c.engagement_id=e.id AND c.${OPEN_TODO} AND ${live("c")}), '[]') AS todos,
-       COALESCE((SELECT json_agg(json_build_object('type', v.activity_type, 'on', ${kstDate("v.occurred_at")},
+       COALESCE((SELECT json_agg(json_build_object('type', v.activity_type, 'at', v.occurred_at, 'on', ${kstDate("v.occurred_at")},
                    'text', v.summary, 'href', v.source_uri, 'progress', v.evidence_ref IS NOT DISTINCT FROM '${PROGRESS}')
                    ORDER BY v.occurred_at DESC, v.evidence_ref IS NOT DISTINCT FROM '${PROGRESS}' DESC, v.id)
           FROM cwos_activities v WHERE v.workspace_id=e.workspace_id AND v.engagement_id=e.id AND ${live("v")}
@@ -109,8 +111,12 @@ async function saveNextAction(
   const values = [current?.id ?? `commitment-${randomUUID()}`, workspaceId, input.nextAction, ours ? principalId : `party:${input.holder}`,
     input.dueOn && `${input.dueOn}T00:00:00+09:00`, ours ? "OPEN" : "WAITING"];
   if (current) {
-    await db.query(`UPDATE cwos_commitments SET description=$3, owner_principal_id=$4,
-      source_activity_id=CASE WHEN description=$3 THEN source_activity_id END, due_at=$5::timestamptz, status=$6,
+    // A to-do that was ours and stays ours keeps its own owner and progress.
+    const kept = `$6::text='OPEN' AND NOT (${THEIRS})`;
+    await db.query(`UPDATE cwos_commitments c SET description=$3, due_at=$5::timestamptz,
+      owner_principal_id=CASE WHEN ${kept} THEN c.owner_principal_id ELSE $4 END,
+      status=CASE WHEN ${kept} THEN c.status ELSE $6::text END,
+      source_activity_id=CASE WHEN description=$3 THEN source_activity_id END,
       version=version+1, updated_at=now() WHERE id=$1 AND workspace_id=$2::uuid`, values);
   } else {
     await db.query(`INSERT INTO cwos_commitments(id,workspace_id,description,owner_principal_id,due_at,status,engagement_id,
@@ -166,7 +172,8 @@ async function updateProject(
   const stage = from === to ? before.stage : input.stage;
   // A person has now read the record, so the "needs checking" mark goes away.
   await db.query(`UPDATE cwos_engagements SET name=$3, stage=$4, health='normal', version=version+1, updated_at=now(),
-      terminal_reason=CASE WHEN $4 IN ('LOST','CANCELLED') THEN COALESCE(terminal_reason,'OWNER_MARKED') END
+      terminal_reason=CASE WHEN $4 IN ('LOST','CANCELLED') THEN COALESCE(terminal_reason,'OWNER_MARKED')
+                           WHEN stage=$4 THEN terminal_reason END
     WHERE workspace_id=$1::uuid AND id=$2`, [workspaceId, input.id, input.name, stage]);
   if (before.name !== input.name) await addActivity(db, workspaceId, input.id, "note", PREVIOUS_NAME, before.name);
   if (from !== to) await addActivity(db, workspaceId, input.id, "decision", PROGRESS, `단계 변경: ${from} → ${to}`);

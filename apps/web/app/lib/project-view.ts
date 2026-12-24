@@ -5,7 +5,7 @@ export interface Todo {
   readonly mail: { readonly title: string; readonly on: string; readonly href: string | null } | null;
 }
 export interface LogEntry {
-  readonly type: string; readonly on: string; readonly text: string; readonly href: string | null; readonly progress: boolean;
+  readonly type: string; readonly at: string; readonly on: string; readonly text: string; readonly href: string | null; readonly progress: boolean;
 }
 export interface Project {
   readonly id: string; readonly version: number; readonly name: string; readonly stage: string; readonly type: string;
