@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { type Quote, type QuoteLine, type Supplier, changesFrom, krw, quotePath, quoteTotals, signedKrw, wonDigits } from "../lib/quote-view";
-import { LineInput } from "../line-input";
+import { LineInput, keepFocusInView } from "../line-input";
 import { sendChange } from "../project-client";
 
 interface Row extends Omit<QuoteLine, "quantity" | "unitPrice"> { readonly key: string; readonly quantity: string; readonly unitPrice: string }
@@ -61,7 +61,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
   };
   const section = (option: boolean) => rows.flatMap((row, index) => row.option !== option ? [] : [
     ...(row.group && !option && rows.slice(0, index).findLast(other => !other.option)?.group !== row.group ? [<li key={`${row.key}-group`} className="line-group">{row.group}</li>] : []), lineRow(row, index)]);
-  return <form className="quote-form" onSubmit={submit}>
+  return <form className="quote-form" onSubmit={submit} {...keepFocusInView}>
     <div className="flow">
       <section className="card"><h2>받는 곳과 조건</h2><div className="flow tight">
         {!previous && <div className="field"><label htmlFor="title">견적 제목</label><LineInput id="title" required maxLength={200} defaultValue={title} /></div>}

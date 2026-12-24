@@ -188,10 +188,11 @@ th { color: var(--ink-2); font-size: .875rem; }
   .row.four .money { text-align: start; }
 }
 @media (max-width: 900px) {
-  /* A focused field stops clear of the menu and the save bar. */
-  html { scroll-padding-top: 116px; }
-  html:has(.save) { scroll-padding-bottom: 88px; }
-  html:has(.save [role=alert]) { scroll-padding-bottom: 200px; }
+  /* A focused field stops clear of the menu and the save bar, with its label in view. The bars themselves never scroll the page. */
+  main :is(a, button, input, select, textarea, summary) { scroll-margin-top: 144px; }
+  .quote-form > .flow :is(button, input, select, textarea, summary) { scroll-margin-bottom: 88px; }
+  .quote-form:has(.save [role=alert]) > .flow :is(button, input, select, textarea, summary) { scroll-margin-bottom: 176px; }
+  .save :is(a, button) { scroll-margin: 0; }
   .shell:has(> .side) { display: block; }
   .side { z-index: 2; height: auto; padding: var(--s2) var(--s4); border: 0; border-bottom: 1px solid var(--line); }
   .brand { display: none; }
