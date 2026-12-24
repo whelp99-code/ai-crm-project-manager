@@ -3,7 +3,7 @@ import { viewerWriteDenial } from "../self-entry-server";
 
 export const operatorCookie = "cwos_operator_stepup";
 
-type OwnerResource = "document-drafts" | "accounts" | "projects" | "quotes";
+type OwnerResource = "accounts" | "projects" | "quotes";
 
 export function isSameOrigin(request: NextRequest): boolean {
   // Next's internal request URL may use localhost even when the browser used

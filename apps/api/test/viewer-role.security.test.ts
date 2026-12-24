@@ -11,8 +11,7 @@ import { parseOperatingConfig } from "../src/ops-boot.js";
 import { CustomerWorkOsV2RuntimeManager, InMemoryCwosV2StateStore, type V2PgQueryable } from "../src/customer-work-os-v2-runtime.js";
 import { verifySelfEntry, selfEntryConfiguration } from "../../web/app/self-entry-server.js";
 import { POST as reviewPost } from "../../web/app/api/cwos/v2/mail-candidate-review/route.js";
-import { POST as draftsPost } from "../../web/app/api/cwos/v2/document-drafts/route.js";
-import { POST as importPost } from "../../web/app/api/cwos/v2/review-session/route.js";
+import { POST as quotesPost } from "../../web/app/api/cwos/v2/quotes/route.js";
 import { POST as commandPost } from "../../web/app/api/agent/commands/route.js";
 import { GET as jobGet } from "../../web/app/api/agent/jobs/[id]/route.js";
 import { POST as cancelPost } from "../../web/app/api/agent/jobs/[id]/cancel/route.js";
@@ -257,62 +256,35 @@ describe("viewer boot isolation", () => {
 });
 
 describe("web viewer write boundaries", () => {
-  it("hides viewer confirmation, revert, session-file, draft-save and source-link controls", async () => {
+  it("shows the controls that write only to the owner", async () => {
     const React = webRequire("react");
     const { renderToStaticMarkup } = webRequire("react-dom/server");
     vi.stubGlobal("React", React);
-    const state = vi.fn(React.useState);
-    vi.doMock(webRequire.resolve("react"), () => ({ ...React, useState: state }));
-    cleanups.push(() => { vi.doUnmock(webRequire.resolve("react")); });
-    const { MailCandidateReviewClient } = await import("../../web/app/v2/mail-candidate-review/review-client.js");
-    const { DocumentDraftClient } = await import("../../web/app/v2/quote-renewal/draft-client.js");
-    const { RenewalEditor } = await import("../../web/app/v2/quote-renewal/renewal-editor.js");
-    const candidate = { id: "fixture-candidate", summary: "Fixture mail", senderCompany: null,
-      receivedAt: null, createdAt: "2026-10-09T00:00:00Z", evidenceUrl: null, sourceLocator: "gmail://fixture", history: [] };
-    const reviewData = { workspaceId, runtimeVersion: 1, accounts: [], candidates: [
-      { ...candidate, review: null }, { ...candidate, id: "reviewed", review: { id: "review", outcome: "DISCARDED", reason: "SPAM" } },
-    ] };
-    const draftData = { runtimeVersion: 1, engagements: [], quoteDrafts: [], contracts: [], renewalDrafts: [] };
-    for (const role of ["owner", "viewer"] as const) {
-      state.mockImplementationOnce(() => [reviewData, vi.fn()]);
-      const mail = renderToStaticMarkup(React.createElement(MailCandidateReviewClient, { role }));
-      state.mockImplementationOnce(() => [draftData, vi.fn()]);
-      const drafts = renderToStaticMarkup(React.createElement(DocumentDraftClient, { role }));
-      const renewal = renderToStaticMarkup(React.createElement(RenewalEditor, { role, contracts: [], drafts: [],
-        runtimeVersion: 1, csrf: "fixture-csrf", onSaved: async () => {}, onCompare: () => {}, compareBusy: false }));
-      state.mockImplementationOnce(React.useState).mockImplementationOnce(() => [{
-        kind: "OWNER_INPUT", id: "fixture-source", version: null, reference: "Fixture document",
-        terms: { startDate: null, endDate: null, valueKrw: null, items: null, conditions: null },
-      }, vi.fn()]);
-      const renewalDraft = renderToStaticMarkup(React.createElement(RenewalEditor, { role, contracts: [], drafts: [],
-        runtimeVersion: 1, csrf: "fixture-csrf", onSaved: async () => {}, onCompare: () => {}, compareBusy: false }));
-      for (const label of [">확정</button>", ">되돌리기</button>", "type=\"file\""]) {
-        expect(mail.includes(label), `${role} mail control ${label}`).toBe(role === "owner");
+    const { MailRow } = await import("../../web/app/v2/mail-candidate-review/review-client.js");
+    const { QuoteList } = await import("../../web/app/quotes/quote-list.js");
+    const { AccountList } = await import("../../web/app/customers/account-list.js");
+    const mail = { id: "fixture", summary: "Fixture mail", senderCompany: null, receivedAt: null, createdAt: "2026-10-09T00:00:00Z", evidenceUrl: null, review: null };
+    const done = { ...mail, review: { id: "review", outcome: "DISCARDED" as const, accountId: null, companyName: null, reason: "SPAM" } };
+    const renewal = { id: "project", name: "Fixture renewal", customer: "Fixture customer", next: undefined, draftId: null, last: null };
+    for (const canEdit of [true, false]) {
+      const row = { accounts: [], suggested: "", canEdit, busy: false, today: "2026-10-09", decide: () => {} };
+      const html = [React.createElement(MailRow, { ...row, mail }), React.createElement(MailRow, { ...row, mail: done }),
+        React.createElement(QuoteList, { quotes: [], renewals: [renewal], today: "2026-10-09", canEdit }),
+        React.createElement(AccountList, { accounts: [], today: "2026-10-09", canEdit, initial: { find: "", role: "" } })].map(renderToStaticMarkup).join("");
+      for (const label of [">확정</button>", ">되돌리기</button>", ">새 견적</a>", ">견적 만들기</a>", ">거래처 등록</a>"]) {
+        expect(html.includes(label), `${canEdit ? "owner" : "viewer"} ${label}`).toBe(canEdit);
       }
-      expect(drafts.includes(">견적·발주 초안 만들기</button>")).toBe(role === "owner");
-      expect(renewal.includes(">계약 자료 연결</button>")).toBe(role === "owner");
-      expect(renewalDraft.includes(">재계약 초안 만들기</button>")).toBe(role === "owner");
     }
   });
 
-  it.each(["review", "drafts", "import", "command", "cancel"])("denies %s before any upstream fetch", async route => {
+  it.each(["review", "quotes", "command", "cancel"])("denies %s before any upstream fetch", async route => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     const request = new NextRequest("https://fixture.test/api/test", { method: "POST",
       headers: { cookie: signed(), host: "fixture.test", origin: "https://fixture.test", "content-type": "application/json" }, body: "{}" });
-    const result = route === "review" ? await reviewPost(request) : route === "drafts" ? await draftsPost(request)
-      : route === "import" ? await importPost(request) : route === "command" ? await commandPost(request)
+    const result = route === "review" ? await reviewPost(request) : route === "quotes" ? await quotesPost(request)
+      : route === "command" ? await commandPost(request)
         : await cancelPost(request, { params: Promise.resolve({ id: "job-1" }) });
-    expect(result.status).toBe(403);
-    expect(await result.json()).toEqual({ error: "VIEWER_WRITE_FORBIDDEN" });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-  it("denies imported viewer proof even without a current cookie", async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    const result = await importPost(new NextRequest("https://fixture.test/api/cwos/v2/review-session", { method: "POST",
-      headers: { host: "fixture.test", origin: "https://fixture.test", "content-type": "application/json" },
-      body: JSON.stringify({ cookie: signed(), csrf: "fixture-csrf-at-least-24-chars" }) }));
     expect(result.status).toBe(403);
     expect(await result.json()).toEqual({ error: "VIEWER_WRITE_FORBIDDEN" });
     expect(fetchSpy).not.toHaveBeenCalled();

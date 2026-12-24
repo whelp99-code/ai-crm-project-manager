@@ -55,6 +55,8 @@ main { width: 100%; max-width: 1240px; padding: var(--s6) var(--s6) 80px; }
 .row.accounts { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 8.5rem; }
 .row.renewal { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, .8fr) auto; align-items: center; }
 .row.pick { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 8.5rem auto; align-items: center; }
+.row.mail { grid-template-columns: minmax(0, 1fr) 17rem auto; align-items: center; }
+.more-rows { margin-top: var(--s4); }
 .row.customer { grid-template-columns: minmax(0, 1.3fr) 4rem minmax(0, 1fr) 9rem; }
 .row.action { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 a.row:hover { background: var(--surface-2); }
@@ -203,7 +205,7 @@ th { color: var(--ink-2); font-size: .875rem; }
   .log > li:not(.wide) { grid-template-columns: minmax(0, 1fr); }
   .log > li:not(.wide) .small .block { display: inline; }
   .pair { grid-template-columns: 1fr; }
-  .row.renewal, .row.pick { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .row.renewal, .row.pick, .row.mail { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .sheet { padding: var(--s4); }
   .sheet-top { grid-template-columns: 1fr; }
   .sheet table { min-width: 40rem; }

@@ -19,10 +19,10 @@ test("review entry lists five native candidates and persists LINK then UNDO", as
   await page.goto("/");
   await expect(page).toHaveURL(/\/projects$/);
   await page.goto("/v2/mail-candidate-review");
-  await expect(page.locator("article[aria-labelledby^=candidate-]")).toHaveCount(5);
-  const candidate = page.locator('article[aria-labelledby="candidate-review-candidate-1"]');
-  await expect(candidate.getByText("검토 대기", { exact: true })).toBeVisible();
-  await candidate.getByLabel("확정할 거래처", { exact: true }).selectOption("synthetic-review-account");
+  await expect(page.locator("li[id^=mail-]")).toHaveCount(5);
+  const candidate = page.locator("#mail-review-candidate-1");
+  await expect(candidate.getByRole("button", { name: "확정", exact: true })).toBeVisible();
+  await candidate.getByRole("combobox").selectOption("synthetic-review-account");
   const linked = page.waitForResponse(response =>
     response.url().endsWith("/api/cwos/v2/mail-candidate-review")
     && response.request().method() === "POST");
@@ -30,7 +30,8 @@ test("review entry lists five native candidates and persists LINK then UNDO", as
   const linkedResponse = await linked;
   expect(linkedResponse.status()).toBe(200);
   await page.reload();
-  await expect(candidate.getByText("거래처 연결 확정", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "연결됨 1", exact: true }).click();
+  await expect(candidate.getByRole("button", { name: "되돌리기", exact: true })).toBeVisible();
   const persistedLink = await page.request.get("/api/cwos/v2/mail-candidate-review");
   expect(persistedLink.status()).toBe(200);
   expect(await persistedLink.json()).toMatchObject({
@@ -46,8 +47,8 @@ test("review entry lists five native candidates and persists LINK then UNDO", as
   const undoneResponse = await undone;
   expect(undoneResponse.status()).toBe(200);
   await page.reload();
-  await expect(candidate.getByText("되돌림 · 검토 대기", { exact: true }).first()).toBeVisible();
-  await expect(candidate.getByLabel("확정할 거래처", { exact: true })).toBeVisible();
+  await expect(page.locator("li[id^=mail-]")).toHaveCount(5);
+  await expect(candidate.getByRole("combobox")).toBeVisible();
   const listed = await page.request.get("/api/cwos/v2/mail-candidate-review");
   expect(listed.status()).toBe(200);
   const body: unknown = await listed.json();
@@ -61,7 +62,7 @@ test("review mutations reject absent CSRF and foreign origin without changing st
   if (!baseURL) throw new Error("review UI origin is required");
   await loginOwner(page);
   await page.goto("/v2/mail-candidate-review");
-  await expect(page.locator("article[aria-labelledby^=candidate-]")).toHaveCount(5);
+  await expect(page.locator("li[id^=mail-]")).toHaveCount(5);
   const before = await page.request.get("/api/cwos/v2/mail-candidate-review");
   const previous: { runtimeVersion: number; candidates: readonly unknown[] } = await before.json();
   const payload = { expectedVersion: previous.runtimeVersion, candidateId: "review-candidate-2",
@@ -87,10 +88,10 @@ test.describe("candidate store isolation", () => {
     if (!baseURL) throw new Error("review UI origin is required");
     await loginOwner(page);
     await page.goto("/v2/mail-candidate-review");
-    await expect(page.locator("article[aria-labelledby^=candidate-]")).toHaveCount(5);
-    const candidate = page.locator('article[aria-labelledby="candidate-review-candidate-1"]');
-    await expect(candidate.getByText("검토 대기", { exact: true })).toBeVisible();
-    await candidate.getByLabel("확정할 거래처", { exact: true }).selectOption("synthetic-review-account");
+    await expect(page.locator("li[id^=mail-]")).toHaveCount(5);
+    const candidate = page.locator("#mail-review-candidate-1");
+    await expect(candidate.getByRole("button", { name: "확정", exact: true })).toBeVisible();
+    await candidate.getByRole("combobox").selectOption("synthetic-review-account");
     const linked = page.waitForResponse(response =>
       response.url().endsWith("/api/cwos/v2/mail-candidate-review")
       && response.request().method() === "POST");

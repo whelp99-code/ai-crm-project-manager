@@ -21,28 +21,37 @@ function errorCode(body: unknown): string {
 
 const SAVED_AS = { projects: "project", accounts: "account", quotes: "quote" } as const;
 
-/** The key makes a retry of the same change safe. Returns the saved id, or throws a message for the person. */
-export async function sendChange(
-  resource: keyof typeof SAVED_AS, change: object, key: string, refused: Readonly<Record<string, string>> = {},
-): Promise<string> {
+export type Sent = { readonly ok: true; readonly body: unknown } | { readonly ok: false; readonly code: string; readonly message: string };
+
+/** The key makes a retry of the same change safe. A refusal carries a message for the person. */
+export async function postChange(
+  resource: string, change: object, key: string, refused: Readonly<Record<string, string>> = {},
+): Promise<Sent> {
   let response: Response;
   let body: unknown;
   try {
     const session = await fetch("/api/self-entry", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    if (session.status !== 200) throw new Error(LOGIN_ENDED);
+    if (session.status !== 200) return { ok: false, code: "LOGIN_ENDED", message: LOGIN_ENDED };
     const { csrf }: { csrf: string } = await session.json();
     response = await fetch(`/api/cwos/v2/${resource}`, {
       method: "POST", cache: "no-store", signal: AbortSignal.timeout(15_000), body: JSON.stringify(change),
       headers: { "content-type": "application/json", "x-csrf-token": csrf, "idempotency-key": key },
     });
     body = await response.json();
-  } catch (error) {
-    throw error instanceof Error && error.message === LOGIN_ENDED ? error : new Error(UNKNOWN);
-  }
+  } catch { return { ok: false, code: "UNKNOWN", message: UNKNOWN }; }
+  if (response.ok) return { ok: true, body };
+  const code = errorCode(body);
+  return { ok: false, code, message: { ...REFUSED, ...refused }[code]
+    ?? (response.status === 401 || response.status === 403 ? LOGIN_ENDED : UNKNOWN) };
+}
+
+/** Returns the saved id, or throws the message for the person. */
+export async function sendChange(
+  resource: keyof typeof SAVED_AS, change: object, key: string, refused?: Readonly<Record<string, string>>,
+): Promise<string> {
+  const sent = await postChange(resource, change, key, refused);
+  if (!sent.ok) throw new Error(sent.message);
   const saved = SAVED_AS[resource];
-  if (response.ok && body !== null && typeof body === "object" && saved in body) {
-    return (body as Record<string, { id: string }>)[saved]!.id;
-  }
-  const known = { ...REFUSED, ...refused }[errorCode(body)];
-  throw new Error(known ?? (response.status === 401 || response.status === 403 ? LOGIN_ENDED : UNKNOWN));
+  if (sent.body === null || typeof sent.body !== "object" || !(saved in sent.body)) throw new Error(UNKNOWN);
+  return (sent.body as Record<string, { id: string }>)[saved]!.id;
 }

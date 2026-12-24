@@ -48,6 +48,8 @@ export const ROLE_LABEL = { customer: "고객", partner: "파트너", vendor: "�
 export type Role = keyof typeof ROLE_LABEL;
 export const ROLES = Object.keys(ROLE_LABEL) as Role[];
 export const rolesOf = (account: Pick<Account, "kinds">) => ROLES.filter(role => account.kinds.includes(role));
+/** Company names compare without the legal form and spaces. */
+export const plainName = (value: string) => value.toLowerCase().replace(/주식회사|\(주\)|㈜|\s/g, "");
 export const customerPath = (accountId: string) => `/customers/${encodeURIComponent(accountId)}`;
 
 export const todayKst = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { type Account, type Role, ROLES, ROLE_LABEL, customerPath } from "../../lib/project-view";
+import { type Account, type Role, ROLES, ROLE_LABEL, customerPath, plainName } from "../../lib/project-view";
 import { sendChange } from "../../project-client";
 
 type Known = Pick<Account, "id" | "name" | "aliases">;
@@ -18,7 +18,6 @@ function linkedDrafts(hash: string): Draft[] {
     return draft(name, mailDomain, memo);
   });
 }
-const plain = (value: string) => value.toLowerCase().replace(/주식회사|\(주\)|㈜|\s/g, "");
 
 function AccountForm({ item, accounts, saved }: {
   readonly item: Draft; readonly accounts: readonly Known[]; readonly saved: (id: string, name: string) => void;
@@ -28,9 +27,9 @@ function AccountForm({ item, accounts, saved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const sent = useRef({ body: "", key: "" });
-  const typed = plain(name);
+  const typed = plainName(name);
   const similar = typed.length < 2 ? [] : accounts.filter(account => [account.name, ...account.aliases]
-    .some(known => plain(known).includes(typed) || typed.includes(plain(known)))).slice(0, 5);
+    .some(known => plainName(known).includes(typed) || typed.includes(plainName(known)))).slice(0, 5);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
