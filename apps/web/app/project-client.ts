@@ -13,6 +13,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   VIEWER_WRITE_FORBIDDEN: "조회 전용 계정은 고칠 수 없습니다.",
 };
 const LOGIN_ENDED = "로그인이 끝났습니다. 새 창에서 로그인한 뒤 다시 눌러 주세요. 적은 내용은 그대로 있습니다.";
+const UNAVAILABLE = "서버에 연결하지 못해 저장하지 않았습니다. 잠시 뒤 다시 눌러 주세요. 적은 내용은 그대로 있습니다.";
 const UNKNOWN = "저장됐는지 확인하지 못했습니다. 같은 내용으로 다시 눌러도 두 번 저장되지 않습니다.";
 
 function errorCode(body: unknown): string {
@@ -31,6 +32,7 @@ export async function postChange(
   let body: unknown;
   try {
     const session = await fetch("/api/self-entry", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (session.status >= 500) return { ok: false, code: "UNAVAILABLE", message: UNAVAILABLE };
     if (session.status !== 200) return { ok: false, code: "LOGIN_ENDED", message: LOGIN_ENDED };
     const { csrf }: { csrf: string } = await session.json();
     response = await fetch(`/api/cwos/v2/${resource}`, {

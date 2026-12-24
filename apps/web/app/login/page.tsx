@@ -13,7 +13,7 @@ export default async function LoginPage({
     <>
       <h1 className={styles.title}>CRM 로그인</h1>
       {configuration.ready ? (
-        <SelfEntryForm expired={query.state === "expired"} emailLogin={configuration.config.emailLogin === true} />
+        <SelfEntryForm reason={query.state === "expired" || query.state === "unavailable" ? query.state : undefined} emailLogin={configuration.config.emailLogin === true} />
       ) : (
         <section className="panel" role="status">
           <h2>로그인 설정 필요</h2>

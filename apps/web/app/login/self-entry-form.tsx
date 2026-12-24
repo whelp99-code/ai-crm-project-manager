@@ -3,11 +3,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import styles from "./self-entry-form.module.css";
 
+const REASON = {
+  expired: "로그인이 끝났습니다. 다시 로그인하세요.",
+  unavailable: "서버에 연결하지 못했습니다. 잠시 뒤 보던 화면을 다시 열어 주세요.",
+} as const;
+
 function message(code: string, email = false): string {
   switch (code) {
     case "OPERATOR_RATE_LIMITED": return "잠시 후 다시 로그인하세요.";
     case "OPERATOR_TOTP_REPLAY": return "이미 사용한 코드입니다. 새로운 OTP로 다시 로그인하세요.";
-    case "OPERATOR_PROOF_EXPIRED": return "세션이 만료됐습니다. 다시 로그인하세요.";
+    case "OPERATOR_PROOF_EXPIRED": return REASON.expired;
     case "CONFIGURATION_REQUIRED": return "인증 연결 설정을 확인해 주세요.";
     case "AUTHENTICATION_UNAVAILABLE": return "인증 서버에 연결할 수 없습니다. 다시 시도하세요.";
     case "PASSWORD_TOO_LONG": return "비밀번호는 UTF-8 기준 72바이트 이하로 입력하세요.";
@@ -15,10 +20,10 @@ function message(code: string, email = false): string {
   }
 }
 
-export function SelfEntryForm({ expired, emailLogin }: Readonly<{ expired: boolean; emailLogin: boolean }>) {
+export function SelfEntryForm({ reason, emailLogin }: Readonly<{ reason: keyof typeof REASON | undefined; emailLogin: boolean }>) {
   const [step, setStep] = useState<"email" | "password" | "otp">(emailLogin ? "email" : "password");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(expired ? message("OPERATOR_PROOF_EXPIRED") : "");
+  const [error, setError] = useState(reason ? REASON[reason] : "");
   const password = useRef("");
   const formRef = useRef<HTMLFormElement>(null);
   const nextFocus = useRef<"email" | "password" | "totp" | null>(null);

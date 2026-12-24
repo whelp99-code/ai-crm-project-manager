@@ -23,8 +23,9 @@ export async function middleware(request: NextRequest) {
   if (path.startsWith("/api/")) return verified;
   const target = new URL("/login", configuration.ready ? configuration.config.webOrigin : request.url);
   const body: unknown = await verified.json();
-  if (body !== null && typeof body === "object" && "error" in body
-    && body.error === "OPERATOR_PROOF_EXPIRED") target.searchParams.set("state", "expired");
+  const error = body !== null && typeof body === "object" && "error" in body ? body.error : undefined;
+  if (error === "OPERATOR_PROOF_EXPIRED") target.searchParams.set("state", "expired");
+  if (error === "AUTHENTICATION_UNAVAILABLE") target.searchParams.set("state", "unavailable");
   return NextResponse.redirect(target);
 }
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
