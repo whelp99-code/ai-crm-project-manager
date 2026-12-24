@@ -110,7 +110,10 @@ a.row:hover { background: var(--surface-2); }
 .quote-form { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: var(--s5); align-items: start; }
 .flow.tight { gap: var(--s4); }
 .quote-form summary { min-height: 44px; padding: var(--s2) 0; cursor: pointer; font-size: .9375rem; }
-.totals { position: sticky; top: var(--s5); display: grid; gap: var(--s3); }
+.totals { position: sticky; top: var(--s5); display: grid; gap: var(--s4); }
+.totals .card { display: grid; gap: var(--s3); }
+.save { display: grid; gap: var(--s3); }
+.save-total { display: none; }
 .totals h2 + p { margin-top: calc(-1 * var(--s2)); }
 .totals .facts dd { text-align: end; }
 .changes li + li { margin-top: var(--s1); }
@@ -190,8 +193,13 @@ th { color: var(--ink-2); font-size: .875rem; }
   .side .more { display: flex; margin: 0; padding: 0; border: 0; overflow-x: auto; font-size: .875rem; }
   .side .more a { flex: none; min-height: 40px; }
   main { padding: var(--s5) var(--s4) 64px; }
-  .two, .quote-form { grid-template-columns: minmax(0, 1fr); }
-  .totals { position: static; }
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .quote-form { display: flex; flex-direction: column; align-items: stretch; }
+  .totals { display: contents; }
+  .save { position: sticky; bottom: 0; z-index: 1; margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); background: var(--surface); }
+  .save .actions { flex-wrap: nowrap; }
+  .save-total { display: block; margin-inline-end: auto; line-height: 1.35; }
+  .save-total .small { display: block; }
   .row.renewal, .row.pick { grid-template-columns: minmax(0, 1fr) auto; }
   .line { grid-template-columns: 1fr 1fr; }
 }

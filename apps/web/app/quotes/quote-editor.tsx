@@ -78,11 +78,11 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
         <button type="button" className="btn" onClick={() => setRows([...rows, blank(`${nextKey.current++}`)])}>품목 넣기</button></section>
       <section className="card"><h2>옵션</h2><p className="small">견적서에 보이지만 합계에는 넣지 않습니다.</p><ul className="lines">{section(true)}</ul>
         <button type="button" className="btn" onClick={() => setRows([...rows, blank(`${nextKey.current++}`, true)])}>옵션 넣기</button></section></div>
-    <aside className="card totals"><h2>합계</h2><dl className="facts"><dt>공급가</dt><dd className="num">{krw(totals.supplyKrw)}</dd><dt>부가세</dt><dd className="num">{krw(totals.vatKrw)}</dd>
+    <aside className="totals"><div className="card"><h2>합계</h2><dl className="facts"><dt>공급가</dt><dd className="num">{krw(totals.supplyKrw)}</dd><dt>부가세</dt><dd className="num">{krw(totals.vatKrw)}</dd>
       <dt>부가세 포함</dt><dd className="num"><strong>{krw(totals.grossKrw)}</strong></dd></dl>
       {base && <><h2>지난 견적과 비교</h2><p className="num">공급가 {signedKrw(totals.supplyKrw - base.quote.supplyKrw)}</p>
-        <ul className="small changes">{changes.slice(0, 12).map((change, index) => <li key={index}>{change}</li>)}{changes.length > 12 && <li>그 밖에 {changes.length - 12}건</li>}</ul></>}
-      {error && <p className="warn" role="alert">{error}</p>}
-      <div className="actions"><button className="btn primary" disabled={busy}>{busy ? "저장 중" : "저장"}</button>
-        <Link className="btn" href={previous ? quotePath(previous) : "/quotes"}>취소</Link></div></aside></form>;
+        <ul className="small changes">{changes.slice(0, 12).map((change, index) => <li key={index}>{change}</li>)}{changes.length > 12 && <li>그 밖에 {changes.length - 12}건</li>}</ul></>}</div>
+      <div className="save">{error && <p className="warn" role="alert">{error}</p>}
+      <div className="actions"><p className="save-total num"><span className="small">부가세 포함</span> <strong>{krw(totals.grossKrw)}</strong></p><button className="btn primary" disabled={busy}>{busy ? "저장 중" : "저장"}</button>
+        <Link className="btn" href={previous ? quotePath(previous) : "/quotes"}>취소</Link></div></div></aside></form>;
 }
