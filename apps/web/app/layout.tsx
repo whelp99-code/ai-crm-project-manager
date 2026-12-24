@@ -6,7 +6,7 @@ import { SiteNav } from "./site-nav";
 
 export const metadata: Metadata = {
   title: "베를로 CRM",
-  description: "프로젝트 진행, 할 일, 고객사를 관리하는 화면",
+  description: "프로젝트 진행, 할 일, 견적, 거래처를 관리하는 화면",
 };
 
 const pretendard = localFont({ src: "./fonts/PretendardVariable.woff2", weight: "45 920", display: "swap",

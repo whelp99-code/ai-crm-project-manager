@@ -31,13 +31,14 @@ export function ProjectList({ projects, aliases, today, canEdit }: {
 }) {
   const [group, setGroup] = useState<Group>("live");
   const [board, setBoard] = useState(false);
+  const [only, setOnly] = useState<(typeof LIVE_STAGES)[number] | "">("");
   const [find, setFind] = useState("");
   const query = find.trim().toLowerCase();
   const matches = (project: Project) => [project.name, ...project.previousNames, ...project.parties.flatMap(party =>
     [party.name, ...(aliases[party.id] ?? [])])].some(value => value.toLowerCase().includes(query));
   // A search looks everywhere: nobody knows in advance which group a finished job sits in.
   const list = projects.filter(project => query ? matches(project) : groupOf(project) === group).toSorted(byUrgency);
-  const stages = query ? [...LIVE_STAGES, "보류", "완료", "실패"] : group === "live" ? LIVE_STAGES
+  const stages = query ? [...LIVE_STAGES, "보류", "완료", "실패"] : group === "live" ? LIVE_STAGES.filter(stage => !only || stage === only)
     : group === "hold" ? ["보류"] : ["완료", "실패"];
   const showBoard = board && !query && group === "live";
   return <>
@@ -49,10 +50,14 @@ export function ProjectList({ projects, aliases, today, canEdit }: {
         <div className="seg" role="group" aria-label="보기 범위">{(Object.keys(GROUPS) as Group[]).map(key =>
           <button key={key} type="button" aria-pressed={group === key} onClick={() => setGroup(key)}>
             {GROUPS[key]} {projects.filter(project => groupOf(project) === key).length}</button>)}</div>
-        {group === "live" && <div className="seg" role="group" aria-label="보기 방식">
+        {group === "live" && <div className="seg wide-only" role="group" aria-label="보기 방식">
           <button type="button" aria-pressed={!board} onClick={() => setBoard(false)}>목록</button>
           <button type="button" aria-pressed={board} onClick={() => setBoard(true)}>진행판</button></div>}</>}
     </div>
+    {!query && group === "live" && !board && <div className="seg wrap stages" role="group" aria-label="단계로 보기">
+      <button type="button" aria-pressed={!only} onClick={() => setOnly("")}>모든 단계</button>
+      {LIVE_STAGES.map(stage => <button key={stage} type="button" aria-pressed={only === stage} onClick={() => setOnly(stage)}>
+        {stage} {list.filter(project => stageOf(project) === stage).length}</button>)}</div>}
     {list.length === 0 && <p className="card small">{query
       ? "찾는 프로젝트가 없습니다. 고객사나 예전 이름으로도 찾을 수 있습니다." : "이 범위에는 프로젝트가 없습니다."}</p>}
     {showBoard ? <div className="kanban">{LIVE_STAGES.toReversed().map(stage => {

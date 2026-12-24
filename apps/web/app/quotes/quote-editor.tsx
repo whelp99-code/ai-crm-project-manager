@@ -43,7 +43,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     setBusy(true); setError("");
     try {
       const id = await sendChange("quotes", change, sent.current.key, {
-        INVALID_INPUT: "빈 칸을 확인해 주세요. 품목마다 모델번호나 내역, 1 이상의 수량이 있어야 합니다.",
+        INVALID_INPUT: "빈 칸을 확인해 주세요. 품목마다 모델번호나 내역이 있어야 합니다.",
         CONCURRENT_MODIFICATION: "이 견적이 다른 곳에서 먼저 바뀌었습니다. 적은 내용은 그대로 두었으니, 새 창에서 새 버전을 확인해 주세요." });
       router.push(quotePath({ id }));
       router.refresh();
