@@ -6,6 +6,8 @@ const REFUSED: Readonly<Record<string, string>> = {
   ACCOUNT_NOT_FOUND: "선택한 회사를 찾을 수 없습니다. 새로고침한 뒤 다시 골라 주세요.",
   ENGAGEMENT_NOT_FOUND: "프로젝트를 찾을 수 없습니다. 목록에서 다시 열어 주세요.",
   INVALID_INPUT: "입력한 내용을 확인해 주세요. 고객사와 거쳐 가는 회사는 서로 달라야 합니다.",
+  ACCOUNT_ALREADY_EXISTS: "같은 이름의 거래처가 이미 있습니다.",
+  MAIL_DOMAIN_ALREADY_REGISTERED: "이 메일 도메인은 다른 거래처에 등록되어 있습니다.",
   VIEWER_WRITE_FORBIDDEN: "조회 전용 계정은 고칠 수 없습니다.",
 };
 const LOGIN_ENDED = "로그인이 끝났습니다. 새 창에서 로그인한 뒤 다시 눌러 주세요. 적은 내용은 그대로 있습니다.";
@@ -15,15 +17,19 @@ function errorCode(body: unknown): string {
   return body !== null && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "";
 }
 
-/** The key makes a retry of the same change safe. Returns the project id, or throws a message for the person. */
-export async function sendProjectChange(change: object, key: string): Promise<string> {
+const SAVED_AS = { projects: "project", accounts: "account" } as const;
+
+/** The key makes a retry of the same change safe. Returns the saved id, or throws a message for the person. */
+export async function sendChange(
+  resource: keyof typeof SAVED_AS, change: object, key: string, refused: Readonly<Record<string, string>> = {},
+): Promise<string> {
   let response: Response;
   let body: unknown;
   try {
     const session = await fetch("/api/self-entry", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
     if (session.status !== 200) throw new Error(LOGIN_ENDED);
     const { csrf }: { csrf: string } = await session.json();
-    response = await fetch("/api/cwos/v2/projects", {
+    response = await fetch(`/api/cwos/v2/${resource}`, {
       method: "POST", cache: "no-store", signal: AbortSignal.timeout(15_000), body: JSON.stringify(change),
       headers: { "content-type": "application/json", "x-csrf-token": csrf, "idempotency-key": key },
     });
@@ -31,9 +37,10 @@ export async function sendProjectChange(change: object, key: string): Promise<st
   } catch (error) {
     throw error instanceof Error && error.message === LOGIN_ENDED ? error : new Error(UNKNOWN);
   }
-  if (response.ok && body !== null && typeof body === "object" && "project" in body) {
-    return (body as { project: { id: string } }).project.id;
+  const saved = SAVED_AS[resource];
+  if (response.ok && body !== null && typeof body === "object" && saved in body) {
+    return (body as Record<string, { id: string }>)[saved]!.id;
   }
-  const known = REFUSED[errorCode(body)];
+  const known = { ...REFUSED, ...refused }[errorCode(body)];
   throw new Error(known ?? (response.status === 401 || response.status === 403 ? LOGIN_ENDED : UNKNOWN));
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { type Account, type Project, HOLDER_LABEL, STAGE_OPTIONS, nextOf, projectPath, stageOf } from "../lib/project-view";
-import { sendProjectChange } from "../project-client";
+import { sendChange } from "../project-client";
 
 export function ProjectForm({ project, accounts }: { readonly project?: Project; readonly accounts?: readonly Account[] }) {
   const router = useRouter();
@@ -29,7 +29,7 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
     if (sent.current.body !== body) sent.current = { body, key: crypto.randomUUID() };
     setBusy(true); setError("");
     try {
-      const id = await sendProjectChange(change, sent.current.key);
+      const id = await sendChange("projects", change, sent.current.key);
       router.push(`/projects/${encodeURIComponent(id)}`);
       router.refresh();
     } catch (failure) {
@@ -43,7 +43,7 @@ export function ProjectForm({ project, accounts }: { readonly project?: Project;
     {accounts && <div className="pair">
       <div className="field"><label htmlFor="customer">고객사</label><select id="customer" name="customer" required defaultValue="">
         <option value="" disabled>고르기</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select>
-        <p className="small">목록에 없으면 <Link href="/v2/accounts">거래처를 먼저 등록</Link>해 주세요.</p></div>
+        <p className="small">목록에 없으면 <Link href="/customers/new">거래처를 먼저 등록</Link>해 주세요.</p></div>
       <div className="field"><label htmlFor="via">거쳐 가는 회사 (선택)</label><select id="via" name="via" defaultValue="">
         <option value="">직접 거래</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select></div></div>}
     <div className="pair">

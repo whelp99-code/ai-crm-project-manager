@@ -1,13 +1,4 @@
-import type { Metadata } from "next";
-import { cookies } from "next/headers";
-import { selfEntryRole } from "../../self-entry-server";
-import { AccountClient } from "./account-client";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "거래처 등록 | CRM",
-  description: "Owner 세션으로 새 거래처와 메일 도메인을 등록합니다.",
-};
-
-export default async function AccountPage() {
-  return <AccountClient role={await selfEntryRole((await cookies()).toString())} />;
-}
+/** Links in earlier owner messages point here. The browser carries their "#account=" part over to the new address. */
+export default function OldAccountsPage() { redirect("/customers/new"); }

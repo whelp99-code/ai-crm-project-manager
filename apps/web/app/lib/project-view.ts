@@ -16,7 +16,7 @@ export interface Project {
 export interface Contact { readonly name: string; readonly title: string | null; readonly email: string | null; readonly phone: string | null }
 export interface Account {
   readonly id: string; readonly name: string; readonly kinds: readonly string[];
-  readonly aliases: readonly string[]; readonly contacts: readonly Contact[];
+  readonly mailDomain: string | null; readonly aliases: readonly string[]; readonly contacts: readonly Contact[];
 }
 export interface ProjectBook { readonly projects: readonly Project[]; readonly accounts: readonly Account[] }
 
@@ -44,6 +44,10 @@ export const nextOf = (project: Project) => project.todos[0];
 /** Support tickets and internal records share the table but are not sales projects. */
 export const isProject = (project: Project) => project.type !== "support" && project.type !== "internal";
 export const projectPath = (project: Project) => `/projects/${encodeURIComponent(project.id)}`;
+export const ROLE_LABEL = { customer: "고객", partner: "파트너", vendor: "공급사", manufacturer: "제조사", outsourcer: "외주", other: "기타" } as const;
+export type Role = keyof typeof ROLE_LABEL;
+export const ROLES = Object.keys(ROLE_LABEL) as Role[];
+export const rolesOf = (account: Pick<Account, "kinds">) => ROLES.filter(role => account.kinds.includes(role));
 export const customerPath = (accountId: string) => `/customers/${encodeURIComponent(accountId)}`;
 
 export const todayKst = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
