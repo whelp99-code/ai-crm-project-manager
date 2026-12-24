@@ -188,6 +188,9 @@ th { color: var(--ink-2); font-size: .875rem; }
   .row.four .money { text-align: start; }
 }
 @media (max-width: 900px) {
+  /* A focused field stops clear of the menu and the save bar. */
+  html { scroll-padding-top: 116px; }
+  html:has(.save) { scroll-padding-bottom: 88px; }
   .shell:has(> .side) { display: block; }
   .side { z-index: 2; height: auto; padding: var(--s2) var(--s4); border: 0; border-bottom: 1px solid var(--line); }
   .brand { display: none; }
