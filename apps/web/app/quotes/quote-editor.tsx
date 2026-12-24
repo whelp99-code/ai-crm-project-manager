@@ -3,11 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
-import { type Quote, type QuoteLine, type Supplier, changesFrom, krw, quotePath, quoteTotals, signedKrw } from "../lib/quote-view";
+import { type Quote, type QuoteLine, type Supplier, changesFrom, krw, quotePath, quoteTotals, signedKrw, wonDigits } from "../lib/quote-view";
 import { sendChange } from "../project-client";
 
 interface Row extends Omit<QuoteLine, "quantity" | "unitPrice"> { readonly key: string; readonly quantity: string; readonly unitPrice: string }
-const digits = (value: string) => value.replace(/[^\d-]/g, "");
 const grouped = (value: string) => value === "" || value === "-" ? value : Number(value).toLocaleString("ko-KR");
 const rowOf = (line: QuoteLine, key: string): Row => ({ ...line, key, quantity: String(line.quantity), unitPrice: line.unitPrice === null ? "" : String(line.unitPrice) });
 const lineOf = ({ key: _key, quantity, unitPrice, ...line }: Row): QuoteLine => ({ group: line.group, option: line.option, category: line.category, model: line.model.trim(),
@@ -37,7 +36,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     const value = (name: string) => String(fields.get(name) ?? "").trim();
     const change = { projectId, previousId: previous?.id ?? null, basedOnId: previous ? previous.basedOnId : base?.id ?? null,
       title: previous?.title ?? value("title"), date: value("date"), recipient: value("recipient"), validity: value("validity"), terms: value("terms"),
-      remarks: value("remarks"), supplier: { registration: supplier.registration, name: value("supplierName") || supplier.name, address: value("supplierAddress") || supplier.address, contact: value("contact") || supplier.contact }, lines };
+      remarks: value("remarks"), supplier: { registration: value("registration"), name: value("supplierName"), address: value("supplierAddress"), contact: value("contact") }, lines };
     const body = JSON.stringify(change);
     if (sent.current.body !== body) sent.current = { body, key: crypto.randomUUID() };
     setBusy(true); setError("");
@@ -53,8 +52,8 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     const name = row.model || row.category || `${index + 1}번째 품목`;
     return <li key={row.key} className="line">
       <div className="field"><label htmlFor={`model-${row.key}`}>모델번호</label><input id={`model-${row.key}`} value={row.model} maxLength={200} onChange={event => set(row.key, { model: event.target.value })} /></div>
-      <div className="field"><label htmlFor={`count-${row.key}`}>수량</label><input id={`count-${row.key}`} className="num" inputMode="numeric" required value={grouped(row.quantity)} onChange={event => set(row.key, { quantity: digits(event.target.value) })} /></div>
-      <div className="field"><label htmlFor={`price-${row.key}`}>단가</label><input id={`price-${row.key}`} className="num" inputMode="numeric" placeholder="포함" value={grouped(row.unitPrice)} onChange={event => set(row.key, { unitPrice: digits(event.target.value) })} /></div>
+      <div className="field"><label htmlFor={`count-${row.key}`}>수량</label><input id={`count-${row.key}`} className="num" inputMode="numeric" required value={grouped(row.quantity)} onChange={event => set(row.key, { quantity: event.target.value.replace(/\D/g, "") })} /></div>
+      <div className="field"><label htmlFor={`price-${row.key}`}>단가</label><input id={`price-${row.key}`} className="num" inputMode="numeric" pattern="-?[\d,]*\d" title="금액을 숫자로 적거나 비워 두세요. 비우면 포함으로 표시합니다." placeholder="포함" value={grouped(row.unitPrice)} onChange={event => set(row.key, { unitPrice: wonDigits(event.target.value) })} /></div>
       <p className="line-amount num"><span className="small">금액</span>{lines[index]!.unitPrice === null ? "포함" : krw(lines[index]!.quantity * lines[index]!.unitPrice!)}</p>
       <button type="button" className="btn" aria-label={`${name} 빼기`} disabled={rows.length === 1} onClick={() => setRows(rows.filter(other => other.key !== row.key))}>빼기</button>
       <div className="field line-text"><label htmlFor={`text-${row.key}`}>내역</label><textarea id={`text-${row.key}`} rows={1} value={row.description} maxLength={4000} onChange={event => set(row.key, { description: event.target.value })} /></div></li>;
@@ -69,10 +68,12 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
           <div className="field"><label htmlFor="date">견적일</label><input id="date" name="date" type="date" required defaultValue={previous?.quote.date ?? today} /></div></div>
         <div className="pair"><div className="field"><label htmlFor="validity">유효기간</label><input id="validity" name="validity" required maxLength={200} defaultValue={from?.quote.validity ?? "견적일로부터 4주"} /></div>
           <div className="field"><label htmlFor="terms">결제 조건</label><input id="terms" name="terms" required maxLength={200} defaultValue={from?.quote.terms ?? "별도 협의"} /></div></div>
-        {!supplier.name && <><div className="pair"><div className="field"><label htmlFor="supplierName">우리 회사 이름</label><input id="supplierName" name="supplierName" required maxLength={100} /></div>
-          <div className="field"><label htmlFor="contact">발신</label><input id="contact" name="contact" required maxLength={300} /></div></div>
-          <div className="field"><label htmlFor="supplierAddress">우리 회사 주소</label><input id="supplierAddress" name="supplierAddress" required maxLength={300} /></div></>}
-        <div className="field"><label htmlFor="remarks">비고 (선택)</label><textarea id="remarks" name="remarks" rows={2} maxLength={4000} defaultValue={from?.quote.remarks} /></div></div></section>
+        <div className="field"><label htmlFor="remarks">비고 (선택)</label><textarea id="remarks" name="remarks" rows={2} maxLength={4000} defaultValue={from?.quote.remarks} /></div>
+        <details open={!supplier.name} onInvalidCapture={event => { event.currentTarget.open = true; }}><summary>우리 회사 정보</summary><div className="flow tight">
+          <div className="pair"><div className="field"><label htmlFor="supplierName">상호</label><input id="supplierName" name="supplierName" required maxLength={100} defaultValue={supplier.name} /></div>
+            <div className="field"><label htmlFor="registration">사업자번호</label><input id="registration" name="registration" required maxLength={50} defaultValue={supplier.registration} /></div></div>
+          <div className="field"><label htmlFor="supplierAddress">사업장 주소</label><input id="supplierAddress" name="supplierAddress" required maxLength={300} defaultValue={supplier.address} /></div>
+          <div className="field"><label htmlFor="contact">발신</label><input id="contact" name="contact" required maxLength={300} defaultValue={supplier.contact} /></div></div></details></div></section>
       <section className="card"><h2>품목</h2><ul className="lines">{section(false)}</ul>
         <button type="button" className="btn" onClick={() => setRows([...rows, blank(`${nextKey.current++}`)])}>품목 넣기</button></section>
       <section className="card"><h2>옵션</h2><p className="small">견적서에 보이지만 합계에는 넣지 않습니다.</p><ul className="lines">{section(true)}</ul>

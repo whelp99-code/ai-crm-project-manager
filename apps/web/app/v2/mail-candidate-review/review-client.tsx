@@ -34,8 +34,7 @@ const dayOf = (mail: Mail) => new Date(mail.receivedAt ?? mail.createdAt).toLoca
 export function suggestAccount(company: string | null, known: readonly Known[]): string {
   const wanted = plainName(company ?? "");
   if (!wanted) return "";
-  const found = known.filter(account => [account.name, ...account.aliases, ...account.aliases.flatMap(alias => alias.split(/[\s,]+/))]
-    .some(name => plainName(name) === wanted));
+  const found = known.filter(account => [account.name, ...account.aliases].some(name => plainName(name) === wanted));
   return found.length === 1 ? found[0]!.id : "";
 }
 

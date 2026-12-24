@@ -37,9 +37,10 @@ const stem = (name: string) => name.replace(/\s*\(20\d\d\)$/, "");
 const words = (project: Project) => new Set(stem(project.name).split(/[\s·]+/).filter(word => word !== customerOf(project)?.name));
 /** 0 is the same work, this year or an earlier one. Then the customer's other projects, the more words in common the nearer. */
 function distance(project: Project, other: Project): number {
-  if (other.id === project.id || stem(other.name) === stem(project.name)) return 0;
+  if (other.id === project.id) return 0;
   const customer = customerOf(project)?.id;
   if (!customer || customerOf(other)?.id !== customer) return Infinity;
+  if (stem(other.name) === stem(project.name)) return 0;
   const own = words(project);
   return 1 / (1 + [...words(other)].filter(word => own.has(word)).length);
 }
@@ -50,6 +51,17 @@ export function quotesFor(project: Project, projects: readonly Project[], quotes
     .map(quote => ({ quote, far: far.get(quote.projectId)!, close: far.get(quote.projectId)! < .5 }))
     .toSorted((a, b) => a.far - b.far || b.quote.quote.date.localeCompare(a.quote.quote.date));
 }
+
+/** A saved title starts again at v1, so a second quote for the project needs its own title. */
+export function freeTitle(name: string, own: readonly Pick<Quote, "title" | "versionLabel">[]): string {
+  const taken = new Set(own.filter(quote => /^v\d+$/.test(quote.versionLabel)).map(quote => quote.title));
+  let title = name;
+  for (let next = 2; taken.has(title); next += 1) title = `${name} ${next}안`;
+  return title;
+}
+
+/** Keeps what can be part of a whole won amount. Only a leading minus is a sign. */
+export const wonDigits = (value: string) => value.replace(/[^\d-]/g, "").replace(/(?!^)-/g, "");
 
 const lineName = (line: QuoteLine) => line.model || line.category || line.description.slice(0, 30);
 /** What a person would want pointed out before sending: added, removed, repriced and requantified lines. */

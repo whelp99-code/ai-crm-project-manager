@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadQuotes } from "../../lib/project-book";
 import { customerOf, groupOf, isProject, shortDate, todayKst } from "../../lib/project-view";
-import { krw, newQuotePath, quotePath, quotesFor } from "../../lib/quote-view";
+import { freeTitle, krw, newQuotePath, quotePath, quotesFor } from "../../lib/quote-view";
 import { Back, LoadFailed } from "../../project-parts";
 import { QuoteEditor } from "../quote-editor";
 import { ProjectPicker } from "./project-picker";
@@ -40,5 +40,5 @@ export default async function NewQuotePage({ searchParams }: Readonly<{ searchPa
   const supplier = (base ?? loaded.quotes[0])?.quote.supplier ?? { registration: "", name: "", address: "", contact: "" };
   return <><Back href={newQuotePath(project.id)}>다른 견적에서 시작</Back>
     <div className="head"><div><h1>새 견적</h1><p className="small">{project.name}{base && ` · ${shortDate(base.quote.date, today)} 견적을 불러옴`}</p></div></div>
-    <QuoteEditor projectId={project.id} title={project.name} base={base} supplier={supplier} today={today} /></>;
+    <QuoteEditor projectId={project.id} title={freeTitle(project.name, loaded.quotes.filter(quote => quote.projectId === project.id))} base={base} supplier={supplier} today={today} /></>;
 }

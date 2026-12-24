@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import type { Project } from "../app/lib/project-view";
+import { type Quote, freeTitle, quotesFor, wonDigits } from "../app/lib/quote-view";
+import { suggestAccount } from "../app/v2/mail-candidate-review/review-client";
+
+const project = (id: string, name: string, customer?: string): Project => ({
+  id, version: 1, name, stage: "PROPOSAL", type: "renewal", unsure: false, todos: [], log: [], note: null, previousNames: [],
+  parties: customer ? [{ id: customer, name: customer, role: "customer" }] : [], netKrw: null, receivableKrw: "0", unbilledKrw: "0",
+});
+const quote = (projectId: string, date = "2030-01-05"): Quote => ({
+  id: `quote-${projectId}`, projectId, title: "Example", versionLabel: "v1", status: "REVIEW", previousId: null, basedOnId: null, sourceHref: null, sourceName: null,
+  quote: { date, recipient: "Example", validity: "4 weeks", terms: "Separate", remarks: "", lines: [], supplyKrw: 0, vatKrw: 0, grossKrw: 0,
+    supplier: { registration: "", name: "Example", address: "", contact: "" } },
+});
+
+describe("quote starting points", () => {
+  it("never offers another customer's quote, even for a project of the same name", () => {
+    const projects = [project("now", "HCI renewal (2031)", "a"), project("before", "HCI renewal", "a"), project("side", "Firewall", "a"),
+      project("other", "HCI renewal", "b"), project("unknown", "HCI renewal")];
+    const quotes = projects.slice(1).map(({ id }) => quote(id));
+    expect(quotesFor(projects[0]!, projects, quotes).map(item => [item.quote.projectId, item.close])).toEqual([["before", true], ["side", false]]);
+    expect(quotesFor(projects[4]!, projects, quotes).map(item => item.quote.projectId)).toEqual(["unknown"]);
+  });
+
+  it("gives a second quote its own title and leaves dated past quotes out of the count", () => {
+    const own = [{ title: "Renewal", versionLabel: "v1" }, { title: "Renewal", versionLabel: "v2" }, { title: "Renewal 2안", versionLabel: "v1" }];
+    expect(freeTitle("Renewal", own)).toBe("Renewal 3안");
+    expect(freeTitle("Renewal", [{ title: "Renewal", versionLabel: "2030-01-05" }])).toBe("Renewal");
+  });
+
+  it.each([["12-", "12"], ["-5,000", "-5000"], ["1-2-3원", "123"], ["", ""]])("reads the typed price %s as %s", (typed, digits) => {
+    expect(wonDigits(typed)).toBe(digits);
+  });
+});
+
+it("suggests an account by a whole name only", () => {
+  const known = [{ id: "a", name: "Example", aliases: ["Sample Works"] }, { id: "b", name: "Other", aliases: [] }];
+  expect([suggestAccount("(주)Example", known), suggestAccount("sample works", known), suggestAccount("Works", known)]).toEqual(["a", "a", ""]);
+});

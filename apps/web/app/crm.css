@@ -108,6 +108,7 @@ a.row:hover { background: var(--surface-2); }
 
 .quote-form { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: var(--s5); align-items: start; }
 .flow.tight { gap: var(--s4); }
+.quote-form summary { min-height: 44px; padding: var(--s2) 0; cursor: pointer; font-size: .9375rem; }
 .totals { position: sticky; top: var(--s5); display: grid; gap: var(--s3); }
 .totals h2 + p { margin-top: calc(-1 * var(--s2)); }
 .totals .facts dd { text-align: end; }
@@ -117,7 +118,7 @@ a.row:hover { background: var(--surface-2); }
 .line-text { grid-column: 1 / -1; }
 .line + .line, .line-group + .line { border-top: 1px solid var(--line); }
 .line .num { text-align: end; }
-.line textarea { min-height: 44px; field-sizing: content; max-height: 12rem; }
+.quote-form textarea { min-height: 44px; field-sizing: content; max-height: 12rem; }
 .line-group { padding-top: var(--s4); font-weight: 600; }
 .line-amount { display: grid; align-content: space-between; min-height: 66px; padding-bottom: var(--s2); }
 .notice { margin-bottom: var(--s4); }
