@@ -239,7 +239,7 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
   describe("quotes", () => {
     const line = { group: "", option: false, category: "Sangfor", model: "HCISUS-1Y", description: "Upgrade", quantity: 3, listPrice: null, unitPrice: 1_100_005, note: "" };
     const draft = { basedOnId: null, title: "Example HCI renewal", date: "2030-01-05", recipient: "Example partner", validity: "4 weeks", terms: "Separate", remarks: "",
-      lines: [line, { ...line, option: true, model: "Quarterly check", quantity: 4, unitPrice: 800_000 }] };
+      lines: [line, { ...line, model: "Included part", unitPrice: null }, { ...line, option: true, model: "Quarterly check", quantity: 4, unitPrice: 800_000 }] };
     const save = (body: Json, key: string = randomUUID(), proof = owner) => call("/api/cwos/v2/quotes", proof, key, body);
     const quotesOf = async (projectId: string) => {
       const { status, body } = await call("/api/cwos/v2/quotes", owner);
@@ -260,7 +260,8 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner project changes
       expect(next.status, JSON.stringify(next.body)).toBe(201);
       const rows = await quotesOf(projectId);
       expect(rows.map(row => [row.versionLabel, row.status, row.previousId]).toSorted()).toEqual([["v1", "SUPERSEDED", null], ["v2", "DRAFT", idOf(first)]]);
-      expect(rows.find(row => row.versionLabel === "v1")?.quote).toMatchObject({ supplyKrw: 3_300_015, vatKrw: 330_002, grossKrw: 3_630_017 });
+      expect(rows.find(row => row.versionLabel === "v1")?.quote).toMatchObject({ supplyKrw: 3_300_015, vatKrw: 330_002, grossKrw: 3_630_017,
+        lines: [{ amount: 3_300_015 }, { amount: null }, { amount: 3_200_000 }] });
       expect(rows.find(row => row.versionLabel === "v2")).toMatchObject({ basedOnId: idOf(first), quote: { supplyKrw: 3_000_000, vatKrw: 300_000 } });
     });
 

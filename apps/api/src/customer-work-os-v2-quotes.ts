@@ -9,7 +9,7 @@ const text = (max: number) => z.string().trim().max(max);
 const won = z.number().int().min(-1_000_000_000_000).max(1_000_000_000_000);
 const lineSchema = z.object({
   group: text(100), option: z.boolean(), category: text(200), model: text(200), description: text(4000),
-  quantity: z.number().int().min(1).max(1_000_000), listPrice: won.nullable(), unitPrice: won, note: text(1000),
+  quantity: z.number().int().min(1).max(1_000_000), listPrice: won.nullable(), unitPrice: won.nullable(), note: text(1000),
 }).strict().refine(line => line.model !== "" || line.description !== "" || line.category !== "");
 export const quoteSaveSchema = z.object({
   projectId: text(200).min(1), previousId: text(200).min(1).nullable(), basedOnId: text(200).min(1).nullable(),
@@ -18,9 +18,9 @@ export const quoteSaveSchema = z.object({
 }).strict();
 type QuoteSave = z.infer<typeof quoteSaveSchema>;
 
-/** Optional lines are printed but never totalled, as on the company form. */
-export function quoteTotals(lines: readonly { readonly option: boolean; readonly quantity: number; readonly unitPrice: number }[]) {
-  const supplyKrw = lines.filter(line => !line.option).reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+/** As on the company form, an optional line is printed but never totalled, and a part without a price is included in another line. */
+export function quoteTotals(lines: readonly { readonly option: boolean; readonly quantity: number; readonly unitPrice: number | null }[]) {
+  const supplyKrw = lines.filter(line => !line.option).reduce((sum, line) => sum + line.quantity * (line.unitPrice ?? 0), 0);
   const vatKrw = Math.round(supplyKrw / 10);
   return { supplyKrw, vatKrw, grossKrw: supplyKrw + vatKrw };
 }
@@ -62,7 +62,7 @@ export function saveQuote(db: V2PgQueryable, actor: V2Actor, key: string, input:
         await db.query(`UPDATE cwos_artifacts SET status='SUPERSEDED', version=version+1, updated_at=now() WHERE workspace_id=$1::uuid AND id=$2`,
           [workspaceId, previousId]);
       }
-      const lines = quote.lines.map(line => ({ ...line, amount: line.quantity * line.unitPrice }));
+      const lines = quote.lines.map(line => ({ ...line, amount: line.unitPrice === null ? null : line.quantity * line.unitPrice }));
       const saved = await db.query(`INSERT INTO cwos_artifacts(id,workspace_id,engagement_id,artifact_type,title,version_label,status,storage_uri,
           supersedes_artifact_id,effective_date,metadata,version)
         VALUES ($1,$2::uuid,$3,'customer_quote',$4,$5,'DRAFT',$6,$7,$8::date,$9::jsonb,1)
