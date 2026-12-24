@@ -34,7 +34,7 @@
 .print { display: none; }
 @media print {
   .page { display: block; }
-  .page > :not(.print) { display: none; }
+  .page:has(> .print) > :not(.print) { display: none; }
   .print { display: block; font-size: 10pt; }
   .print h1 { text-align: center; margin-bottom: 1em; }
   .print table { width: 100%; border-collapse: collapse; margin: 1em 0; }

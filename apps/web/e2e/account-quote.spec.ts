@@ -35,10 +35,11 @@ test("account lookup combines domain and role and links to separate registration
 test("reopens a saved quote, copies sale amounts to a renewal and prints without costs", async ({ page }) => {
   await loginOwner(page);
   const draft = {
-    identity: "q1", options: ["설치"], templateRef: "sample", sourceLineIds: ["original"],
+    identity: "q1", options: ["설치"], templateRef: "sample", sourceLineIds: ["original", "second"],
     quote: { versionLabel: "v1", engagementId: "p", validUntil: "2027-01-01", scope: "장비",
       totalPriceKrw: "200", totalCostKrw: "66", bomLines: [
         { id: "item", productId: "A", description: "서버", quantity: 2, unitPriceKrw: "100", unitCostKrw: "33" },
+        { id: "extra", productId: "B", description: "케이블", quantity: 1, unitPriceKrw: "0", unitCostKrw: "0" },
       ] },
     vat: { netAmountKrw: "200", vatAmountKrw: "20", grossAmountKrw: "220" },
     po: { customerPoId: "client", supplierPoId: "supplier" },
@@ -65,10 +66,29 @@ test("reopens a saved quote, copies sale amounts to a renewal and prints without
   await page.getByRole("combobox", { name: "기존 계약", exact: true }).selectOption({ index: 1 });
   await page.getByLabel("재계약 품목과 공급가 불러오기").selectOption("q1");
   await expect(page.getByLabel("재계약 금액 (원)")).toHaveValue("200");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("마지막 재계약 품목 삭제");
+  await click("재계약 품목 추가");
+  await expect(page.locator('[name="itemDescription-1"]')).toHaveValue("");
+  await expect(page.locator('[name="itemPrice-1"]')).toHaveValue("");
+  await click("마지막 품목 삭제");
+  await click("품목 추가");
+  await expect(page.locator('[name="description-2"]')).toHaveValue("");
+  await expect(page.locator('[name="source-2"]')).toHaveValue("");
+  await click("마지막 품목 삭제");
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByLabel("저장된 프로젝트 견적")).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
   await page.evaluate(() => { window.print = () => {
     document.body.dataset.printed = document.querySelector("table")?.parentElement?.textContent ?? "";
   }; });
   await page.getByRole("button", { name: "견적서 인쇄" }).click();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("table").first()).toBeVisible();
+  await expect(page.getByLabel("저장된 프로젝트 견적")).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(page.getByLabel("저장된 프로젝트 견적")).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
   const printed = await page.locator("body").getAttribute("data-printed");
   expect(printed).toContain("220");
   expect(printed).not.toMatch(/매입|supplier|33/);

@@ -67,6 +67,11 @@ export function DocumentDraftClient({ role }: { readonly role: "owner" | "viewer
   const [generation, setGeneration] = useState(0);
   const [recipient, setRecipient] = useState("");
   const [printing, setPrinting] = useState<DraftQuote | null>(null);
+  useEffect(() => {
+    const clearPrint = () => setPrinting(null);
+    window.addEventListener("afterprint", clearPrint);
+    return () => window.removeEventListener("afterprint", clearPrint);
+  }, []);
   const [imports, setImports] = useState<QuoteSource[]>([]);
   const [failures, setFailures] = useState<string[]>([]);
   function openQuote(next: QuoteSource | null) {
@@ -257,7 +262,7 @@ export function DocumentDraftClient({ role }: { readonly role: "owner" | "viewer
           <label>매입 단가 (원)<input name={`cost-${id}`} defaultValue={source?.quote.bomLines[id]?.unitCostKrw ?? ""} inputMode="numeric" pattern="[0-9]+" required /></label>
           <label>판매 단가 (원)<input name={`price-${id}`} defaultValue={source?.quote.bomLines[id]?.unitPriceKrw ?? ""} inputMode="numeric" pattern="[0-9]+" required /></label>
         </div></fieldset>)}
-        <button type="button" disabled={pending || lineIds.length >= 100} onClick={() => setLineIds(ids => [...ids, (ids.at(-1) ?? 0) + 1])}>품목 추가</button>
+        <button type="button" disabled={pending || lineIds.length >= 100} onClick={() => setLineIds(ids => [...ids, Math.max(source?.quote.bomLines.length ?? 0, (ids.at(-1) ?? 0) + 1)])}>품목 추가</button>
         <button type="button" disabled={pending || lineIds.length === 1} onClick={() => setLineIds(ids => ids.slice(0, -1))}>마지막 품목 삭제</button>
         <label>옵션 (한 줄에 하나)<textarea name="options" defaultValue={source?.options?.join("\n") ?? ""} /></label>
         <label>부가세 (원, 입력값)<input name="vat" defaultValue={source?.vat.vatAmountKrw ?? ""} inputMode="numeric" pattern="[0-9]+" required /></label>
@@ -275,7 +280,6 @@ export function DocumentDraftClient({ role }: { readonly role: "owner" | "viewer
               setPrinting(draft);
             });
             window.print();
-            setPrinting(null);
           }}>견적서 인쇄</button>
           <h3>{draft.quote.versionLabel} · 미승인 초안</h3><p>{draft.quote.scope}</p>
           <p>유효 기한 {draft.quote.validUntil} · 양식 {draft.templateRef}</p>
