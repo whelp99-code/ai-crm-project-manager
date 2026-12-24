@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
-import { type Quote, type QuoteLine, type Supplier, changesFrom, krw, quotePath, quoteTotals, signedKrw, wonDigits } from "../lib/quote-view";
+import { type Quote, type QuoteLine, type Supplier, amountOf, changesFrom, krw, leftOut, quotePath, quoteTotals, signedKrw, wonDigits } from "../lib/quote-view";
 import { LineInput } from "../line-input";
 import { sendChange } from "../project-client";
 
 interface Row extends Omit<QuoteLine, "quantity" | "unitPrice"> { readonly key: string; readonly quantity: string; readonly unitPrice: string }
-const grouped = (value: string) => value === "" || value === "-" ? value : Number(value).toLocaleString("ko-KR");
+const grouped = (value: string) => /^-?\d+$/.test(value) ? Number(value).toLocaleString("ko-KR") : value;
 const rowOf = (line: QuoteLine, key: string): Row => ({ ...line, key, quantity: String(line.quantity), unitPrice: line.unitPrice === null ? "" : String(line.unitPrice) });
 const lineOf = ({ key: _key, quantity, unitPrice, ...line }: Row): QuoteLine => ({ group: line.group, option: line.option, category: line.category, model: line.model.trim(),
-  description: line.description.trim(), listPrice: line.listPrice, note: line.note, quantity: Number(quantity) || 0, unitPrice: unitPrice === "" || unitPrice === "-" ? null : Number(unitPrice) });
+  description: line.description.trim(), listPrice: line.listPrice, note: line.note, quantity: Number(quantity) || 0, unitPrice: unitPrice === "" || unitPrice === "-" ? null : Number(unitPrice) || 0 });
 const blank = (key: string, option = false): Row => rowOf({ group: option ? "Options" : "", option, category: "", model: "", description: "", quantity: 1, listPrice: null, unitPrice: null, note: "" }, key);
 
 /** `previous` edits a draft into its next version. `base` only fills the form of a new quote. */
@@ -29,6 +29,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
   const lines = rows.map(lineOf);
   const totals = quoteTotals(lines);
   const changes = base ? changesFrom(base.quote.lines, lines) : [];
+  const omitted = base?.quote.lines.filter(leftOut) ?? [];
   const set = (key: string, next: Partial<Row>) => setRows(rows.map(row => row.key === key ? { ...row, ...next } : row));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,15 +54,15 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     const name = row.model || row.category || `${index + 1}번째 품목`;
     return <li key={row.key} className="line">
       <div className="field"><label htmlFor={`model-${row.key}`}>모델번호</label><input id={`model-${row.key}`} value={row.model} maxLength={200} onChange={event => set(row.key, { model: event.target.value })} /></div>
-      <div className="field"><label htmlFor={`count-${row.key}`}>수량</label><input id={`count-${row.key}`} className="num" inputMode="numeric" required value={grouped(row.quantity)} onChange={event => set(row.key, { quantity: event.target.value.replace(/\D/g, "") })} /></div>
-      <div className="field"><label htmlFor={`price-${row.key}`}>단가</label><input id={`price-${row.key}`} className="num" inputMode="numeric" pattern="-?[\d,]*\d" title="금액을 숫자로 적거나 비워 두세요. 비우면 포함으로 표시합니다." placeholder="포함" value={grouped(row.unitPrice)} onChange={event => set(row.key, { unitPrice: wonDigits(event.target.value) })} /></div>
+      <div className="field"><label htmlFor={`count-${row.key}`}>수량</label><input id={`count-${row.key}`} className="num" inputMode="numeric" required pattern="[\d,]*\d" title="수량을 소수점 없이 숫자로 적어 주세요." value={grouped(row.quantity)} onChange={event => set(row.key, { quantity: event.target.value.replace(/[^\d.]/g, "") })} /></div>
+      <div className="field"><label htmlFor={`price-${row.key}`}>단가</label><input id={`price-${row.key}`} className="num" inputMode="numeric" pattern="-?[\d,]*\d" title="금액을 소수점 없이 숫자로 적거나 비워 두세요. 비우면 포함으로 표시합니다." placeholder="포함" value={grouped(row.unitPrice)} onChange={event => set(row.key, { unitPrice: wonDigits(event.target.value) })} /></div>
       <p className="line-amount num"><span className="small">금액</span>{lines[index]!.unitPrice === null ? "포함" : krw(lines[index]!.quantity * lines[index]!.unitPrice!)}</p>
       <button type="button" className="btn" aria-label={`${name} 빼기`} disabled={rows.length === 1} onClick={() => setRows(rows.filter(other => other.key !== row.key))}>빼기</button>
       <div className="field line-text"><label htmlFor={`text-${row.key}`}>내역</label><textarea id={`text-${row.key}`} rows={1} value={row.description} maxLength={4000} onChange={event => set(row.key, { description: event.target.value })} /></div></li>;
   };
   const section = (option: boolean) => rows.flatMap((row, index) => row.option !== option ? [] : [
     ...(row.group && !option && rows.slice(0, index).findLast(other => !other.option)?.group !== row.group ? [<li key={`${row.key}-group`} className="line-group">{row.group}</li>] : []), lineRow(row, index)]);
-  return <form className="quote-form" onSubmit={submit}>
+  return <form className="quote-form" onSubmit={submit} inert={busy}>
     <div className="flow">
       <section className="card"><h2>받는 곳과 조건</h2><div className="flow tight">
         {!previous && <div className="field"><label htmlFor="title">견적 제목</label><LineInput id="title" required maxLength={200} defaultValue={title} /></div>}
@@ -82,6 +83,7 @@ export function QuoteEditor({ projectId, title, base, previous, supplier, today 
     <aside className="totals"><div className="card"><h2>합계</h2><dl className="facts"><dt>공급가</dt><dd className="num">{krw(totals.supplyKrw)}</dd><dt>부가세</dt><dd className="num">{krw(totals.vatKrw)}</dd>
       <dt>부가세 포함</dt><dd className="num"><strong>{krw(totals.grossKrw)}</strong></dd></dl>
       {base && <><h2>지난 견적과 비교</h2><p className="num">공급가 {signedKrw(totals.supplyKrw - base.quote.supplyKrw)}</p>
+        {omitted.length > 0 && <p className="small warn">지난 견적은 {omitted.map(line => `${line.model || line.description} ${krw(amountOf(line)!)}`).join(", ")}을 합계에 넣지 않았습니다. 이 견적에서는 합계에 들어갑니다. 넣지 않으려면 단가를 비워 주세요.</p>}
         <ul className="small changes">{changes.slice(0, 12).map((change, index) => <li key={index}>{change}</li>)}{changes.length > 12 && <li>그 밖에 {changes.length - 12}건</li>}</ul></>}</div>
       <div className="save">{error && <p className="warn" role="alert">{error}</p>}
       <div className="actions"><p className="save-total num"><span className="small">부가세 포함</span> <strong>{krw(totals.grossKrw)}</strong></p><button className="btn primary" disabled={busy}>{busy ? "저장 중" : "저장"}</button>

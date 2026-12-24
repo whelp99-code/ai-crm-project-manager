@@ -3,6 +3,8 @@ import { type Project, customerOf } from "./project-view";
 export interface QuoteLine {
   readonly group: string; readonly option: boolean; readonly category: string; readonly model: string; readonly description: string;
   readonly quantity: number; readonly listPrice: number | null; readonly unitPrice: number | null; readonly note: string;
+  /** As printed on an imported quote. A draft in the form has none yet. */
+  readonly amount?: number | null;
 }
 export interface Supplier { readonly registration: string; readonly name: string; readonly address: string; readonly contact: string }
 export interface QuoteBody {
@@ -25,6 +27,8 @@ export const quotePath = (quote: Pick<Quote, "id">) => `/quotes/${encodeURICompo
 export const newQuotePath = (projectId: string, fromId?: string) =>
   `/quotes/new?${new URLSearchParams({ project: projectId, ...(fromId ? { from: fromId } : {}) })}`;
 export const amountOf = (line: QuoteLine) => line.unitPrice === null ? null : line.quantity * line.unitPrice;
+/** Some imported quotes print a price without an amount and leave the line out of their total. */
+export const leftOut = (line: QuoteLine) => !line.option && line.amount === null && Boolean(amountOf(line));
 
 /** The same rule as the API: optional lines are not totalled, a part without a price is included in another line. */
 export function quoteTotals(lines: readonly QuoteLine[]) {
@@ -63,8 +67,8 @@ export function freeTitle(name: string, own: readonly Pick<Quote, "title" | "ver
   return title;
 }
 
-/** Keeps what can be part of a whole won amount. Only a leading minus is a sign. */
-export const wonDigits = (value: string) => value.replace(/[^\d-]/g, "").replace(/(?!^)-/g, "");
+/** Keeps what can be part of a number. Only a leading minus is a sign. A decimal point stays, so the form refuses 1.5 instead of reading 15. */
+export const wonDigits = (value: string) => value.replace(/[^\d.-]/g, "").replace(/(?!^)-/g, "");
 
 const lineName = (line: QuoteLine) => line.model || line.category || line.description.slice(0, 30);
 /** What a person would want pointed out before sending: added, removed, repriced and requantified lines. */

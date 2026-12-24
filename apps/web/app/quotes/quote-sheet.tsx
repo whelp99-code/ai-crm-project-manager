@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { type QuoteBody, amountOf, krw } from "../lib/quote-view";
+import { type QuoteBody, amountOf, krw, leftOut } from "../lib/quote-view";
 
 /** The company quote form. It is what gets printed, so it carries nothing that belongs to the CRM. */
 export function QuoteSheet({ quote }: { readonly quote: QuoteBody }) {
@@ -23,7 +23,7 @@ export function QuoteSheet({ quote }: { readonly quote: QuoteBody }) {
         return <Fragment key={index}>{heading && <tr className="sheet-group"><th colSpan={width} scope="colgroup">{heading}</th></tr>}
           <tr><td>{line.category !== before?.category || heading ? line.category : ""}</td><td>{line.model}</td><td className="note">{line.description}{line.note && ` (${line.note})`}</td>
             <td className="num" data-label="수량">{line.quantity.toLocaleString("ko-KR")}</td>{priced && <td className="num" data-label="소비자단가">{line.listPrice?.toLocaleString("ko-KR")}</td>}
-            <td className="num" data-label="단가">{line.unitPrice?.toLocaleString("ko-KR") ?? "포함"}</td><td className="num" data-label="합계">{amount?.toLocaleString("ko-KR") ?? "포함"}</td></tr></Fragment>;
+            <td className="num" data-label="단가">{line.unitPrice?.toLocaleString("ko-KR") ?? "포함"}</td><td className="num" data-label="합계">{leftOut(line) ? "합계 제외" : amount?.toLocaleString("ko-KR") ?? "포함"}</td></tr></Fragment>;
       })}</tbody>
       <tfoot><tr><th rowSpan={3} colSpan={2}>제안가</th><th colSpan={width - 3}>공급가</th><td className="num">{quote.supplyKrw.toLocaleString("ko-KR")}</td></tr>
         <tr><th colSpan={width - 3}>부가세</th><td className="num">{quote.vatKrw.toLocaleString("ko-KR")}</td></tr>

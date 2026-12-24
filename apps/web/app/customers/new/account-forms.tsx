@@ -42,7 +42,7 @@ function AccountForm({ item, accounts, saved }: {
     try { saved(await sendChange("accounts", change, sent.current.key, REFUSED), change.name); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "등록하지 못했습니다."); setBusy(false); }
   }
-  return <form className="card form" aria-label={`${name.trim() || "새 거래처"} 등록`} onSubmit={submit}>
+  return <form className="card form" aria-label={`${name.trim() || "새 거래처"} 등록`} onSubmit={submit} inert={busy}>
     {item.memo && <p className="small">메모: {item.memo}</p>}
     <div className="field"><label htmlFor={`name-${item.id}`}>거래처 이름</label>
       <input id={`name-${item.id}`} required maxLength={200} value={name} onChange={event => setName(event.target.value)} />

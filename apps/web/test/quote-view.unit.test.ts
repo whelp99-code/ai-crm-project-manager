@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../app/lib/project-view";
-import { type Quote, freeTitle, isRenewal, quotesFor, sameCustomer, wonDigits } from "../app/lib/quote-view";
+import { type Quote, freeTitle, isRenewal, leftOut, quotesFor, sameCustomer, wonDigits } from "../app/lib/quote-view";
 import { suggestAccount } from "../app/v2/mail-candidate-review/review-client";
 
 const project = (id: string, name: string, customer?: string): Project => ({
@@ -34,7 +34,13 @@ describe("quote starting points", () => {
     expect(freeTitle("Renewal", [{ title: "Renewal", versionLabel: "2030-01-05" }])).toBe("Renewal");
   });
 
-  it.each([["12-", "12"], ["-5,000", "-5000"], ["1-2-3원", "123"], ["", ""]])("reads the typed price %s as %s", (typed, digits) => {
+  it("marks a priced line that an imported quote left out of its total", () => {
+    const line = { group: "", option: false, category: "", model: "M", description: "", quantity: 2, listPrice: null, unitPrice: 100, note: "" };
+    expect([{ ...line, amount: null }, { ...line, amount: 200 }, line, { ...line, unitPrice: null, amount: null }, { ...line, option: true, amount: null }, { ...line, quantity: 0, amount: null }]
+      .map(leftOut)).toEqual([true, false, false, false, false, false]);
+  });
+
+  it.each([["12-", "12"], ["-5,000", "-5000"], ["1-2-3원", "123"], ["1.5", "1.5"], ["", ""]])("reads the typed price %s as %s", (typed, digits) => {
     expect(wonDigits(typed)).toBe(digits);
   });
 });
