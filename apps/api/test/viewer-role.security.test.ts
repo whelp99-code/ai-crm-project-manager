@@ -267,7 +267,7 @@ describe("web viewer write boundaries", () => {
     const done = { ...mail, review: { id: "review", outcome: "DISCARDED" as const, accountId: null, companyName: null, reason: "SPAM" } };
     const renewal = { id: "project", name: "Fixture renewal", customer: "Fixture customer", next: undefined, draftId: null, last: null };
     for (const canEdit of [true, false]) {
-      const row = { accounts: [], suggested: "", canEdit, busy: false, today: "2026-10-09", decide: () => {} };
+      const row = { accounts: [], draft: { choice: "", company: "" }, change: () => {}, canEdit, busy: false, today: "2026-10-09", decide: () => {} };
       const html = [React.createElement(MailRow, { ...row, mail }), React.createElement(MailRow, { ...row, mail: done }),
         React.createElement(QuoteList, { quotes: [], renewals: [renewal], today: "2026-10-09", canEdit }),
         React.createElement(AccountList, { accounts: [], today: "2026-10-09", canEdit, initial: { find: "", role: "" } })].map(renderToStaticMarkup).join("");
