@@ -33,6 +33,12 @@ export function ProjectForm({ project, accounts, projects = [] }: {
       name: value("name"), stage: value("stage"), nextAction: value("next"), holder: value("holder"),
       dueOn: value("next") ? value("due") : null, note: value("note"),
     };
+    // Without a next action there is nothing to hold these two, so say it instead of dropping them.
+    const chosen = (name: string, before: string | null | undefined, plain: string | null) => value(name) !== plain && value(name) !== (before ?? plain);
+    if (!change.nextAction && (chosen("due", next?.dueOn, null) || chosen("holder", next?.holder, "us"))) {
+      setError("기한이나 누구 차례를 남기려면 다음 할 일을 적어 주세요.");
+      return;
+    }
     setBusy(true); setError("");
     try {
       const id = await sendChange("projects", change, keyFor(change));
