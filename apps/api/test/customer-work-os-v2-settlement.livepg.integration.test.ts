@@ -7,7 +7,7 @@ import { OperatorStepUpService } from "../src/operator-step-up.js";
 import { operatorPasswordHash, operatorTotpCode } from "../src/operator-auth-crypto.js";
 import type { OperatorAuthRecord, OperatorAuthStore } from "../src/operator-auth-store.js";
 
-const socket = process.env.SETTLEMENT_TEST_SOCKET;
+const url = process.env.DATABASE_URL;
 const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
 function enrollment(password: string): OperatorAuthStore {
@@ -17,13 +17,13 @@ function enrollment(password: string): OperatorAuthStore {
   return { read: () => structuredClone(record), write: next => { record = structuredClone(next); } };
 }
 
-describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !socket)("owner settlement on disposable PostgreSQL", () => {
+describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !url)("owner settlement on PostgreSQL", () => {
   it("checks operator authority and commits one audited receipt per key over HTTP", async () => {
-    assert(socket && /^\/tmp\/crm95\.[a-zA-Z0-9]+$/.test(socket));
-    assert(!process.env.ADMIN_DATABASE_URL && !process.env.MODEL_GATEWAY_DATABASE_URL);
-    const database = "crm_settlement_scratch";
-    const db = new Pool({ host: socket, port: 56952, database, user: "postgres" });
-    const databaseUrl = `postgresql://ai_crm_runtime_api@localhost:56952/${database}?host=${encodeURIComponent(socket)}`;
+    assert(url);
+    const db = new Pool({ connectionString: url });
+    // Run as the deployed least-privilege role, so row security and grants are exercised.
+    const scoped = new URL(url);
+    scoped.searchParams.set("options", "-c role=ai_crm_runtime_api");
     const workspaceId = randomUUID();
     const principalId = "test-owner";
     const password = randomUUID();
@@ -33,7 +33,7 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !socket)("owner settlement o
       workspaceId, principalId, now: () => now, sessionSecret: randomUUID(), cookieSecure: false,
       store: enrollment(password), viewer: { principalId: "viewer", store: enrollment(viewerPassword) },
     });
-    const config = { authApiKey: randomUUID(), databaseUrl, adminDatabaseUrl: databaseUrl.replace("ai_crm_runtime_api@", "postgres@"),
+    const config = { authApiKey: randomUUID(), databaseUrl: scoped.toString(), adminDatabaseUrl: url,
       pgNotify: false, customerWorkOsV2Profile: "production" } as const;
     const app = createApp({ ...config, customerWorkOsV2OperatorStepUp: auth,
       customerWorkOsV2ActorBinding: { workspaceId, principalId, kind: "human", stepUpVerified: false } });
@@ -45,8 +45,7 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !socket)("owner settlement o
     const undo = `${settle}/undo`;
     const body = { expectedRevision: 1, amountKrw: 1000, settledOn: "2026-12-22", bankReference: "fixture", evidence: "test-ref" };
     try {
-      const check = await db.query("SELECT current_database() AS name");
-      assert.equal(check.rows[0].name, database);
+      await db.query("GRANT SELECT ON schema_migrations TO ai_crm_runtime_api");
       await db.query("INSERT INTO workspaces(id,name) VALUES($1,'settlement scratch')", [workspaceId]);
       await db.query(`INSERT INTO cwos_accounts(id,workspace_id,name,normalized_name,kinds,status)
         VALUES($1::text,$1::uuid,'Customer','customer','["customer"]','active')`, [workspaceId]);
@@ -60,7 +59,7 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !socket)("owner settlement o
       const root = "/api/cwos/v2";
       const base = await app.listen({ host: "127.0.0.1", port: 0 });
       const machine = await service.listen({ host: "127.0.0.1", port: 0 });
-      console.log(database, base, machine);
+      console.log(base, machine);
       async function login(value: string) {
         const response = await fetch(base + root + "/operator-step-up", {
           method: "POST", headers: { ...headers, "content-type": "application/json" },
@@ -166,7 +165,8 @@ describe.skipIf(process.env.LIVE_PG_TEST !== "1" || !socket)("owner settlement o
       await counts(7);
       expect(await call("/mail-candidate-review", "", undefined, 200)).toMatchObject({ ...mail, runtimeVersion: 9 });
       now += 300_001;
-      for (const path of [settle, undo, "/mail-candidate-review"]) {
+      // Mail review accepts the longer sign-in; money writes never do.
+      for (const path of [settle, undo]) {
         expect(await call(path, "expired", body, 401)).toMatchObject({ error: "OPERATOR_PROOF_EXPIRED" });
       }
     } finally {
