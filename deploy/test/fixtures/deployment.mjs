@@ -26,7 +26,7 @@ export async function withDeployment(options, inspect) {
   const humanEnv = join(root, "human.env");
   const native = options.nativeLogin;
   const decision = options.decision ?? "93";
-  const prior = "f9aa0a426ce1a3a530e02a0f1e117c023f126d8c";
+  const prior = "3d9e40d71c4c3fb059fb9ab7d5d12250105a64cc";
   const loginPolicy = join(root, "login-id.env");
   const dropins = units.map(unit => join(root, "units", `${unit}.service.d`,
     native ? "999-core5-release-align.conf" : unit === "core5-review-ui" ? "92-crm-release.conf" : "90-crm-release.conf"));
