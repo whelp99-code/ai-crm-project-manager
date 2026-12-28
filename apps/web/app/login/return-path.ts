@@ -6,7 +6,10 @@ export function returnPath(value: unknown): string {
   const base = "http://crm.invalid";
   if (!URL.canParse(value, base)) return HOME;
   const { origin, pathname, search } = new URL(value, base);
+  let page: string;
+  // The router decodes the path before it picks a page, so "/%6cogin" is the login page too.
+  try { page = decodeURIComponent(pathname); } catch { return HOME; }
   // "/.//site" parses to the path "//site", which a browser would open as another site.
-  if (origin !== base || pathname.startsWith("//") || /^\/(api|login)(\/|$)/.test(pathname)) return HOME;
+  if (origin !== base || /^\/[/\\]/.test(page) || /^\/(api|login)(\/|$)/.test(page)) return HOME;
   return pathname + search;
 }
