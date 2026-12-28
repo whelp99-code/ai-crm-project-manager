@@ -284,6 +284,8 @@ describe("Customer Work OS v2 delivery fixture", () => {
         }),
       });
       version = next.envelope.version;
+      // The in-memory store never leaves the microtask queue, so without this Vitest's 60s worker RPC times out.
+      await new Promise((resolve) => setImmediate(resolve));
     }
     const beforeReplay = await runtime.read(workspaceId);
     const beforeOrder = beforeReplay.state.delivery?.orders.find((item) => item.id === "work-c06-001");
@@ -367,5 +369,5 @@ describe("Customer Work OS v2 delivery fixture", () => {
       .rejects.toMatchObject({ code: "CONCURRENT_MODIFICATION" });
     expect(JSON.stringify(restored)).toBe(committed);
     expect(await runtime.read(workspaceId)).toEqual(beforeReplay);
-  });
+  }, 600_000);
 });
