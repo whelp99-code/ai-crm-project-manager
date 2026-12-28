@@ -14,7 +14,7 @@ test.beforeEach(async () => {
 test("review entry lists five native candidates and persists LINK then UNDO", async ({ page, baseURL }) => {
   if (!baseURL) throw new Error("review UI origin is required");
   await page.goto("/");
-  await expect(page).toHaveURL(new URL("/login", baseURL).toString());
+  await expect(page).toHaveURL(url => url.origin === new URL(baseURL).origin && url.pathname === "/login");
   await loginOwner(page, { navigate: false });
   await page.goto("/");
   await expect(page).toHaveURL(/\/projects$/);

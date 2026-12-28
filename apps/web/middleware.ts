@@ -26,6 +26,7 @@ export async function middleware(request: NextRequest) {
   const error = body !== null && typeof body === "object" && "error" in body ? body.error : undefined;
   if (error === "OPERATOR_PROOF_EXPIRED") target.searchParams.set("state", "expired");
   if (error === "AUTHENTICATION_UNAVAILABLE") target.searchParams.set("state", "unavailable");
+  target.searchParams.set("next", path + request.nextUrl.search);
   return NextResponse.redirect(target);
 }
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };

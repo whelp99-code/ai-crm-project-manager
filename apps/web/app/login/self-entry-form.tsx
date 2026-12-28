@@ -20,7 +20,7 @@ function message(code: string, email = false): string {
   }
 }
 
-export function SelfEntryForm({ reason, emailLogin }: Readonly<{ reason: keyof typeof REASON | undefined; emailLogin: boolean }>) {
+export function SelfEntryForm({ reason, emailLogin, next: destination }: Readonly<{ reason: keyof typeof REASON | undefined; emailLogin: boolean; next: string }>) {
   const [step, setStep] = useState<"email" | "password" | "otp">(emailLogin ? "email" : "password");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(reason ? REASON[reason] : "");
@@ -80,7 +80,7 @@ export function SelfEntryForm({ reason, emailLogin }: Readonly<{ reason: keyof t
         redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000),
       });
       if (result.status === 200) {
-        window.location.assign("/projects");
+        window.location.assign(destination);
         return;
       }
       const data: unknown = await result.json();

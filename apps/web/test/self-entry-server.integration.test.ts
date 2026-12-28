@@ -144,7 +144,7 @@ describe("CRM-owned web authentication against the real API", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("connection refused")));
     try {
       const page = await middleware(new NextRequest(`${webOrigin}/projects`, { headers: { cookie: f.cookieOf(login) } }));
-      expect(page.headers.get("location")).toBe(`${webOrigin}/login?state=unavailable`);
+      expect(page.headers.get("location")).toBe(`${webOrigin}/login?state=unavailable&next=%2Fprojects`);
     } finally { vi.unstubAllGlobals(); }
   });
 
@@ -154,7 +154,7 @@ describe("CRM-owned web authentication against the real API", () => {
       headers: { host: "127.0.0.1:44083", "x-forwarded-host": "untrusted.example.test",
         "x-forwarded-proto": "http" },
     }));
-    expect(redirected.headers.get("location")).toBe(`${webOrigin}/login`);
+    expect(redirected.headers.get("location")).toBe(`${webOrigin}/login?next=%2Fv2%2Fquote-renewal`);
   });
 
   it.each([
